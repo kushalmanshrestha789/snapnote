@@ -1,128 +1,111 @@
 # snapnote
 
-Clipboard → Obsidian "Atomic Note" pipeline, bound to **Alt+Y** on Hyprland.
+Clipboard → Obsidian "Atomic Note" pipeline, bound to **Alt+Y** on Linux (Hyprland) and Windows (AutoHotkey v2). The same product, the same configuration file format, the same frontmatter contract — two platform implementations.
 
 ```
 Alt+Y
   │
   ▼
-snapnote             captures wl-paste, writes raw .md
+  hotkey      ── Linux: Hyprland binding       ──▶  snapnote
+              ── Windows: AutoHotkey v2 .ahk    ──▶  snapnote.ps1
+  │
+  │   capture (wl-paste / Get-Clipboard)
+  │   AI folder classifier (snapclassify[.ps1])
+  │   user confirms the folder (zenity / WinForms)
+  ▼
+  ~/Work/personal_notes/snapnotes/<folder>/file.md   (status: raw)
+  │
+  │   file watcher:
+  │   - Linux:   snapnote-daemon  (inotifywait -m -r, systemd --user)
+  │   - Windows: snapnote-watcher.ps1  (FileSystemWatcher, Task Scheduler)
+  ▼
+  snapformat[.ps1]    POST → Ollama Cloud (gpt-oss:120b)
   │
   ▼
-~/Work/personal_notes/snapnotes/   (status: raw)
-  │
-  │  inotifywait CLOSE_WRITE
-  ▼
-snapnote-daemon       systemd --user watcher
-  │
-  ▼
-snapformat            POST → Ollama Cloud (gpt-oss:120b)
-  │
-  ▼
-Same .md, overwritten  (status: atomic)
+  Same .md, overwritten    (status: atomic)
 ```
 
-Three bash scripts, one systemd unit, one JSON config (the config holds API keys and lives outside this repo).
+Two platforms, one pipeline. The classifier prompt, the Study-Guide reformat prompt, the frontmatter contract, and the API key rotation logic are identical across both.
 
-## Quick reference
+## Platforms
 
-| What | Path |
-|---|---|
-| Capture script (Alt+Y) | `snapnote` (symlinked from `~/.local/bin/snapnote`) |
-| Watcher daemon | `snapnote-daemon` (run by `systemd/snapnote-formatter.service`) |
-| AI classifier | `snapclassify` (uses `classifier_prompt.txt`) |
-| AI formatter | `snapformat` |
-| Real config / API keys | `~/.config/snapnote/config.json` (gitignored outside repo) |
-| Config template | `config.example.json` |
-| Output vault | `~/Work/personal_notes/snapnotes/` |
-| Hyprland binding | `bind = ALT, Y, exec, ~/.local/bin/snapnote` in `~/.config/hypr/bindings.conf` |
+This repository ships two parallel implementations. Pick your platform, follow its guide, and you're capturing notes in 5 minutes.
 
-## How it works
+### Linux (Hyprland / Wayland)
 
-1. `snapnote` runs `wl-paste`, derives a filename from the first line of the clipboard (≤30 chars, alnum/space/`.`/`_`/`-`).
-2. `snapclassify` sends the content to the Ollama API with a closed-list prompt of the existing `snapnotes/` subfolders. The AI returns one folder name (or `root`).
-3. `snapnote` shows a `zenity` dialog: the user can accept the suggested folder, pick a different one, create a new folder on the spot, or cancel. Cancel → no file written.
-4. The file is written into the chosen subfolder with `status: raw` frontmatter.
-5. `snapnote-daemon` runs as a systemd user service. It uses `inotifywait -m -r -e close_write --include '\.md$'` on the vault (recursive so it sees subfolders) and, for every `.md` whose contents include `status: raw`, shells out to `snapformat`. The `status: raw` marker is the loop-breaker.
-6. `snapformat` POSTs the raw content to the Ollama Cloud API with a "high-precision educational architect" prompt that demands a Study-Guide layout (numbered sections, `where` blocks for math, comparison tables, Key Points, Memory Trick, LaTeX). The model is told to return a JSON object `{title, content}`; `snapformat` peels both layers (the API envelope and the model's JSON) with `jq` and overwrites the same file with `status: atomic`.
+- **Install guide:** [docs/system_documentation.md](docs/system_documentation.md) — bash scripts, symlinks, systemd unit, Obsidian URI scheme.
+- **Status:** original implementation. Mature.
+- **Scripts:** `snapnote`, `snapclassify`, `snapformat`, `snapnote-daemon` (root of this repo).
+- **Hotkey wiring:** one line in `~/.config/hypr/bindings.conf`.
 
-## API key rotation
+### Windows (10 / 11)
 
-`config.json` contains a JSON array `api_keys`. `snapformat` iterates the array in order and uses the first key that returns HTTP 200 with parseable `title` and `content`. To rotate or add a key, edit the array — the script does not need to be touched. This pattern is the rate-limit (HTTP 429) workaround.
+- **Install guide:** [windows/README.md](windows/README.md) — PowerShell scripts, AutoHotkey v2 hotkey, Task Scheduler, WinForms folder picker.
+- **Status:** complete port. Feature-parity with Linux (see [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md) for the full feature-by-feature mapping).
+- **Scripts:** `windows/snapnote.ps1`, `windows/snapclassify.ps1`, `windows/snapformat.ps1`, `windows/snapnote-watcher.ps1`, `windows/hotkey.ahk`, `windows/install.ps1`.
+- **Hotkey wiring:** `install.ps1` registers an autostart shortcut for `hotkey.ahk` in `shell:startup`.
 
-## Setup (fresh machine)
+## Shared contracts
 
-```bash
-git clone <repo-url> ~/projects/snapnote
-cd ~/projects/snapnote
+These three things are the same on Linux and Windows. They are what let a user keep one `config.json` and one set of notes in sync across machines.
 
-# Restore the runtime symlinks
-ln -sf "$(pwd)/snapnote"            ~/.local/bin/snapnote
-ln -sf "$(pwd)/snapformat"          ~/.local/bin/snapformat
-ln -sf "$(pwd)/snapnote-daemon"     ~/.local/bin/snapnote-daemon
-ln -sf "$(pwd)/snapclassify"        ~/.local/bin/snapclassify
-ln -sf "$(pwd)/systemd/snapnote-formatter.service" \
-                                    ~/.config/systemd/user/snapnote-formatter.service
-ln -sf "$(pwd)/docs/system_documentation.md"        \
-                                    ~/.config/snapnote/system_documentation.md
+- **`config.json` shape** — `{ api_keys: [...], model: ..., api_url: ... }`. See [config.example.json](config.example.json) (top-level; the Windows installer bootstraps from [windows/config.example.json](windows/config.example.json) — the two are byte-identical).
+- **`classifier_prompt.txt`** — the AI folder-classification behavior. The two copies in this repo are byte-identical.
+- **`status: raw` → `status: atomic` frontmatter contract** — the loop-breaker signal between capture and watcher. The watcher's "only reformat if `status: raw` is present" guard is what prevents the in-place rewrite from re-triggering itself.
 
-# Create your real config from the template and fill in API keys
-mkdir -p ~/.config/snapnote
-cp config.example.json ~/.config/snapnote/config.json
-$EDITOR ~/.config/snapnote/config.json
+## Shared conventions
 
-# Start the daemon
-systemctl --user daemon-reload
-systemctl --user enable --now snapnote-formatter.service
-```
+- **API key rotation** — both `snapformat` and `snapclassify` iterate `config.api_keys` in order and use the first key that returns parseable output. To rotate, edit the array; no script changes.
+- **Classifier fallback to `root`** — if the API call fails, the model is unreachable, or the model returns an invented folder name, both classifier implementations print `root` and exit 0. The capture flow must never block on classification.
+- **Closed-list prompt** — the classifier is told to return *one* of the existing `snapnotes/` subfolders, or the string `root`. It will not invent a new folder name.
+- **User-confirmed folder routing** — the capture script shows a four-button dialog (Use / Pick another / New folder / Cancel). Cancel writes nothing.
 
-Add the Hyprland binding (one line in `~/.config/hypr/bindings.conf`):
-```
-bind = ALT, Y, exec, /home/<you>/.local/bin/snapnote
-```
+## Quick reference (cross-platform)
 
-## Day-to-day commands
-
-```bash
-# Tail the daemon (best debug surface)
-journalctl --user -u snapnote-formatter.service -f
-
-# Restart after editing a script
-systemctl --user restart snapnote-formatter.service
-
-# Manually reformat a file (skips the daemon)
-~/.local/bin/snapformat "Some Raw Note.md"
-
-# Manually trigger a capture
-echo "paste this" | wl-copy && ~/.local/bin/snapnote
-```
+| What | Linux | Windows |
+|---|---|---|
+| Capture script | `snapnote` | `snapnote.ps1` |
+| Classifier | `snapclassify` | `snapclassify.ps1` |
+| Formatter | `snapformat` | `snapformat.ps1` |
+| Watcher | `snapnote-daemon` (systemd --user) | `snapnote-watcher.ps1` (Task Scheduler `SnapnoteWatcher`) |
+| Hotkey | Hyprland binding | `hotkey.ahk` (AutoHotkey v2) |
+| Folder picker | `zenity` | WinForms `Form` |
+| Real config | `~/.config/snapnote/config.json` | `%USERPROFILE%\.config\snapnote\config.json` |
+| Output vault | `~/Work/personal_notes/snapnotes/` | `%USERPROFILE%\Work\personal_notes\snapnotes\` |
+| Classifier prompt | `classifier_prompt.txt` (next to script) | `classifier_prompt.txt` (next to script) |
 
 ## Required system tools
 
-- `wl-clipboard` (`wl-paste`)
-- `inotify-tools` (`inotifywait`)
-- `jq`
-- `curl`
-- `libnotify` (`notify-send`)
-- `zenity` (optional, for the open-in-Obsidian prompt)
-- `xdg-open`
-- An Ollama Cloud API key (or swap the URL/model in `config.json` for another OpenAI-compatible endpoint)
+**Linux:** `wl-clipboard` (`wl-paste`), `inotify-tools` (`inotifywait`), `jq`, `curl`, `libnotify` (`notify-send`), `zenity`, `xdg-open`. An Ollama Cloud API key (or swap the URL/model in `config.json` for another OpenAI-compatible endpoint).
+
+**Windows:** PowerShell 5.1+ (ships with Windows 10/11), AutoHotkey v2 (from <https://www.autohotkey.com/download/>), optionally the `BurntToast` module for nicer toast notifications (`Install-Module -Name BurntToast -Scope CurrentUser`). An Ollama Cloud API key.
 
 ## Maintenance
 
-- **Update API keys:** `~/.config/snapnote/config.json`
-- **Tweak the prompt:** edit the `PROMPT="..."` block at the top of `snapformat` and `systemctl --user restart snapnote-formatter.service` is *not* required (the daemon doesn't cache the script body), but the in-flight `snapformat` call will still use the old version of the file until it finishes.
-- **Change the layout rules:** the prompt and the `jq` extraction are coupled — see the note in `CLAUDE.md`.
+- **Update API keys:** edit `~/.config/snapnote/config.json` (Linux) or `%USERPROFILE%\.config\snapnote\config.json` (Windows). Same shape on both.
+- **Tweak the prompt:** edit the prompt at the top of `snapformat` (Linux) or `$prompt` at the top of `windows/snapformat.ps1` (Windows), then restart the watcher.
+- **Change the layout rules:** the prompt and the JSON extraction in `snapformat` / `snapformat.ps1` are coupled — see the note in `CLAUDE.md`.
+- **Add a feature:** see [docs/future_features.md](docs/future_features.md) for the prioritized backlog. Implement on Linux first, then port the same behavior to Windows — both implementations need to stay feature-parity.
 
 ## Secrets safety
 
-`config.json` holds real Ollama Cloud API keys and lives at `~/.config/snapnote/config.json` (outside the repo). `config.example.json` is the placeholder template. Before every commit, verify no real keys leaked into the tracked tree:
+`config.json` holds real Ollama Cloud API keys and lives at `~/.config/snapnote/config.json` (Linux) or `%USERPROFILE%\.config\snapnote\config.json` (Windows) — **outside the repo**. `config.example.json` and `windows/config.example.json` are the placeholder templates. Before every commit, verify no real keys leaked into the tracked tree:
 
 ```bash
 cd ~/projects/snapnote
 git diff --cached
 # or, for the whole tree regardless of staging:
-git grep -i 'ollama.*api' -- ':!README.md' ':!CLAUDE.md' ':!docs/*'   # the docs legitimately mention the API; just confirm the only matches are in those files
+git grep -i 'ollama.*api' -- ':!README.md' ':!CLAUDE.md' ':!docs/*' ':!windows/*'
+# the docs and config.example files legitimately mention the API; just confirm the only matches are in those files
 ```
 
 Then visually scan the diff for any hex-string of 32+ characters that could be a key. If something looks wrong, `git reset` the staging area and edit the file before re-adding.
+
+## See also
+
+- [docs/README.md](docs/README.md) — index of per-platform and per-topic docs
+- [docs/system_documentation.md](docs/system_documentation.md) — Linux implementation deep-dive
+- [docs/future_features.md](docs/future_features.md) — 20 prioritized feature ideas
+- [windows/README.md](windows/README.md) — Windows install guide
+- [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md) — Windows implementation deep-dive
+- [CHANGELOG.md](CHANGELOG.md) — release history
