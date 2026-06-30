@@ -1,0 +1,6 @@
+# Real config (secrets) lives outside the repo at ~/.config/snapnote/config.json
+# Defensive: prevent future in-tree secrets from being committed
+.env
+.env.*
+*.local
+secrets/

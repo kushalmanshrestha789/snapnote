@@ -1,0 +1,29 @@
+#!/bin/bash
+# Snapnote Daemon: Automatically monitors for raw captures and formats them using AI.
+
+# --- Configuration ---
+VAULT_FOLDER="$HOME/Work/personal_notes"
+SNAPNOTES_DIR="snapnotes"
+FULL_PATH="$VAULT_FOLDER/$SNAPNOTES_DIR"
+
+# Ensure directory exists
+mkdir -p "$FULL_PATH"
+
+echo "Snapnote Formatter Daemon started. Watching $FULL_PATH..."
+
+# Watch for files being closed after writing (CLOSE_WRITE)
+inotifywait -m -e close_write --format '%f' "$FULL_PATH" | while read FILE
+do
+    # Only process .md files
+    if [[ "$FILE" == *.md ]]; then
+        FILE_PATH="$FULL_PATH/$FILE"
+
+        # Check if the file is marked as 'status: raw' to avoid infinite loops
+        if grep -q "status: raw" "$FILE_PATH"; then
+            echo "Detected raw note: $FILE. Formatting..."
+            # Call the snapformat tool
+            "$HOME/.local/bin/snapformat" "$FILE"
+            echo "Finished formatting $FILE."
+        fi
+    fi
+done

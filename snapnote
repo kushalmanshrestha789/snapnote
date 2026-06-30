@@ -1,0 +1,54 @@
+#!/bin/bash
+# Save clipboard content as a raw Obsidian note.
+# Fast and reliable capture, without AI processing.
+
+# --- Configuration ---
+VAULT_FOLDER="$HOME/Work/personal_notes"
+VAULT_NAME="personal_notes"
+SNAPNOTES_DIR="snapnotes"
+FULL_PATH="$VAULT_FOLDER/$SNAPNOTES_DIR"
+
+mkdir -p "$FULL_PATH"
+
+# Capture clipboard content
+CONTENT=$(wl-paste)
+if [ -z "$CONTENT" ]; then
+    notify-send "Snapnote" "Clipboard is empty!"
+    exit 0
+fi
+
+# Generate a sortable timestamp
+TIMESTAMP=$(date +"%Y-%m-%d %H%M")
+
+# Basic title generation from the first line of the content
+RAW_TITLE=$(echo "$CONTENT" | head -n 1 | tr -dc '[:alnum:] \._-' | cut -c 1-30 | xargs)
+
+if [ -z "$RAW_TITLE" ]; then
+    FILENAME="${TIMESTAMP}.md"
+else
+    # Use ONLY the title for the filename, no date prefix
+    FILENAME="${RAW_TITLE}.md"
+fi
+
+# Save as raw content with minimal frontmatter
+cat <<EOF > "$FULL_PATH/$FILENAME"
+---
+created: $(date +"%Y-%m-%d %H:%M")
+source: clipboard
+status: raw
+---
+# Raw Capture: $RAW_TITLE
+
+$CONTENT
+EOF
+
+# Notification
+notify-send "Snapnote" "Raw capture saved: $FILENAME"
+
+# OPEN IN OBSIDIAN
+if command -v zenity >/dev/null 2>&1; then
+    if zenity --question --title="Open Note?" --text="Would you like to open '$FILENAME' in Obsidian?" --width=300; then
+        ENCODED_PATH=$(jq -rn --arg p "$SNAPNOTES_DIR/$FILENAME" '$p | @uri')
+        xdg-open "obsidian://open?vault=$VAULT_NAME&file=$ENCODED_PATH"
+    fi
+fi
