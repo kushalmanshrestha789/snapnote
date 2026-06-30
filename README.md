@@ -113,3 +113,16 @@ echo "paste this" | wl-copy && ~/.local/bin/snapnote
 - **Update API keys:** `~/.config/snapnote/config.json`
 - **Tweak the prompt:** edit the `PROMPT="..."` block at the top of `snapformat` and `systemctl --user restart snapnote-formatter.service` is *not* required (the daemon doesn't cache the script body), but the in-flight `snapformat` call will still use the old version of the file until it finishes.
 - **Change the layout rules:** the prompt and the `jq` extraction are coupled — see the note in `CLAUDE.md`.
+
+## Secrets safety
+
+`config.json` holds real Ollama Cloud API keys and lives at `~/.config/snapnote/config.json` (outside the repo). `config.example.json` is the placeholder template. Before every commit, verify no real keys leaked into the tracked tree:
+
+```bash
+cd ~/projects/snapnote
+git diff --cached
+# or, for the whole tree regardless of staging:
+git grep -i 'ollama.*api' -- ':!README.md' ':!CLAUDE.md' ':!docs/*'   # the docs legitimately mention the API; just confirm the only matches are in those files
+```
+
+Then visually scan the diff for any hex-string of 32+ characters that could be a key. If something looks wrong, `git reset` the staging area and edit the file before re-adding.

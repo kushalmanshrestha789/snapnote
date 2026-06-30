@@ -86,11 +86,7 @@ ls -la ~/.local/bin/snapnote ~/.local/bin/snapformat ~/.local/bin/snapnote-daemo
 
 ## Secrets safety
 
-`~/.config/snapnote/config.json` contains real Ollama Cloud API keys and is **outside the repo**. `config.example.json` is the template that *is* tracked. Before any commit that touches config, run:
-
-```bash
-git grep -iE 'ollama|1372f9d5|f7819b37'   # should print nothing
-```
+`~/.config/snapnote/config.json` contains real Ollama Cloud API keys and is **outside the repo**. `config.example.json` is the template that *is* tracked. Before any commit that touches config, run the secrets check described in the [Secrets safety](#secrets-safety) section at the bottom of `README.md` — it will print nothing if clean.
 
 ## Things that are deliberately not in this repo
 
