@@ -1,0 +1,96 @@
+#!/bin/bash
+# snapclassify: read note text from stdin, print one folder name on stdout.
+# Reads ~/.config/snapnote/config.json (same as snapformat).
+# On any failure (API down, bad response, returned folder not in the list),
+# prints "root" and exits 0. Never errors visibly — this is fire-and-forget.
+
+CONFIG_FILE="$HOME/.config/snapnote/config.json"
+VAULT_FOLDER="$HOME/Work/personal_notes"
+SNAPNOTES_DIR="snapnotes"
+FULL_PATH="$VAULT_FOLDER/$SNAPNOTES_DIR"
+
+# Read content from stdin
+CONTENT=$(cat)
+if [ -z "$CONTENT" ]; then
+    echo "root"
+    exit 0
+fi
+
+# Build the list of existing subfolders (excluding regular files and hidden)
+mapfile -t FOLDERS < <(find "$FULL_PATH" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort)
+
+# If the vault doesn't exist or has no subfolders, just route to root.
+if [ "${#FOLDERS[@]}" -eq 0 ]; then
+    echo "root"
+    exit 0
+fi
+
+# Build the folder list block for the prompt
+FOLDER_LIST=$(printf '  - %s\n' "${FOLDERS[@]}")
+
+# Resolve the prompt file relative to this script (works whether invoked by
+# absolute path, by ~/.local/bin/snapclassify symlink, or by ./snapclassify).
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+PROMPT_FILE="$SCRIPT_DIR/classifier_prompt.txt"
+PROMPT=$(cat "$PROMPT_FILE")
+
+# Inject the folder list and the note text
+FULL_PROMPT="$PROMPT
+
+VALID FOLDER NAMES:
+$FOLDER_LIST
+
+NOTE TEXT:
+$CONTENT"
+
+# Load config
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "root"
+    exit 0
+fi
+
+API_URL=$(jq -r '.api_url' "$CONFIG_FILE")
+MODEL=$(jq -r '.model' "$CONFIG_FILE")
+mapfile -t API_KEYS < <(jq -r '.api_keys[]' "$CONFIG_FILE")
+
+TMP_RESP=$(mktemp)
+PREDICTED=""
+
+for KEY in "${API_KEYS[@]}"; do
+    RESPONSE_FULL=$(curl -s -m 30 -w "\n%{http_code}" -X POST "$API_URL" \
+        -H "Authorization: Bearer $KEY" \
+        -H "Content-Type: application/json" \
+        -d "$(jq -n --arg model "$MODEL" --arg prompt "$FULL_PROMPT" \
+            '{model: $model, messages: [{role: "user", content: $prompt}], stream: false, format: "json"}')")
+
+    HTTP_STATUS=$(echo "$RESPONSE_FULL" | tail -n 1)
+    echo "$RESPONSE_FULL" | sed '$d' > "$TMP_RESP"
+
+    if [ "$HTTP_STATUS" -eq 200 ]; then
+        AI_JSON=$(jq -r '.message.content' "$TMP_RESP" 2>/dev/null)
+        CANDIDATE=$(echo "$AI_JSON" | jq -r '.folder // empty' 2>/dev/null | xargs)
+
+        if [ -n "$CANDIDATE" ]; then
+            PREDICTED="$CANDIDATE"
+            break
+        fi
+    fi
+done
+
+rm -f "$TMP_RESP"
+
+# Validate: PREDICTED must be exactly "root" or one of the known folder names.
+if [ "$PREDICTED" = "root" ]; then
+    echo "root"
+    exit 0
+fi
+
+for f in "${FOLDERS[@]}"; do
+    if [ "$f" = "$PREDICTED" ]; then
+        echo "$f"
+        exit 0
+    fi
+done
+
+# Anything else: silent fall-back to root.
+echo "root"

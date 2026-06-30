@@ -30,6 +30,7 @@ Three bash scripts, one systemd unit, one JSON config (the config holds API keys
 |---|---|
 | Capture script (Alt+Y) | `snapnote` (symlinked from `~/.local/bin/snapnote`) |
 | Watcher daemon | `snapnote-daemon` (run by `systemd/snapnote-formatter.service`) |
+| AI classifier | `snapclassify` (uses `classifier_prompt.txt`) |
 | AI formatter | `snapformat` |
 | Real config / API keys | `~/.config/snapnote/config.json` (gitignored outside repo) |
 | Config template | `config.example.json` |
@@ -38,9 +39,12 @@ Three bash scripts, one systemd unit, one JSON config (the config holds API keys
 
 ## How it works
 
-1. `snapnote` runs `wl-paste`, derives a filename from the first line of the clipboard (≤30 chars, alnum/space/`.`/`_`/`-`), and writes a Markdown file with `status: raw` frontmatter into the vault. A `notify-send` toast confirms; if `zenity` is available it offers to open the new note in Obsidian via the `obsidian://` URI scheme.
-2. `snapnote-daemon` runs as a systemd user service. It uses `inotifywait -m -e close_write` on the vault and, for every `.md` whose contents include `status: raw`, shells out to `snapformat`. The `status: raw` marker is the loop-breaker.
-3. `snapformat` POSTs the raw content to the Ollama Cloud API with a "high-precision educational architect" prompt that demands a Study-Guide layout (numbered sections, `where` blocks for math, comparison tables, Key Points, Memory Trick, LaTeX). The model is told to return a JSON object `{title, content}`; `snapformat` peels both layers (the API envelope and the model's JSON) with `jq` and overwrites the same file with `status: atomic`.
+1. `snapnote` runs `wl-paste`, derives a filename from the first line of the clipboard (≤30 chars, alnum/space/`.`/`_`/`-`).
+2. `snapclassify` sends the content to the Ollama API with a closed-list prompt of the existing `snapnotes/` subfolders. The AI returns one folder name (or `root`).
+3. `snapnote` shows a `zenity` dialog: the user can accept the suggested folder, pick a different one, create a new folder on the spot, or cancel. Cancel → no file written.
+4. The file is written into the chosen subfolder with `status: raw` frontmatter.
+5. `snapnote-daemon` runs as a systemd user service. It uses `inotifywait -m -r -e close_write --include '\.md$'` on the vault (recursive so it sees subfolders) and, for every `.md` whose contents include `status: raw`, shells out to `snapformat`. The `status: raw` marker is the loop-breaker.
+6. `snapformat` POSTs the raw content to the Ollama Cloud API with a "high-precision educational architect" prompt that demands a Study-Guide layout (numbered sections, `where` blocks for math, comparison tables, Key Points, Memory Trick, LaTeX). The model is told to return a JSON object `{title, content}`; `snapformat` peels both layers (the API envelope and the model's JSON) with `jq` and overwrites the same file with `status: atomic`.
 
 ## API key rotation
 
@@ -56,6 +60,7 @@ cd ~/projects/snapnote
 ln -sf "$(pwd)/snapnote"            ~/.local/bin/snapnote
 ln -sf "$(pwd)/snapformat"          ~/.local/bin/snapformat
 ln -sf "$(pwd)/snapnote-daemon"     ~/.local/bin/snapnote-daemon
+ln -sf "$(pwd)/snapclassify"        ~/.local/bin/snapclassify
 ln -sf "$(pwd)/systemd/snapnote-formatter.service" \
                                     ~/.config/systemd/user/snapnote-formatter.service
 ln -sf "$(pwd)/docs/system_documentation.md"        \

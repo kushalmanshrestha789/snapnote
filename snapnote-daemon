@@ -11,19 +11,20 @@ mkdir -p "$FULL_PATH"
 
 echo "Snapnote Formatter Daemon started. Watching $FULL_PATH..."
 
-# Watch for files being closed after writing (CLOSE_WRITE)
-inotifywait -m -e close_write --format '%f' "$FULL_PATH" | while read FILE
+# Watch for files being closed after writing (CLOSE_WRITE), recursively
+# in subfolders, .md files only. snapnote now routes notes into
+# subject subfolders, so the watcher must follow them.
+inotifywait -m -r -e close_write --include '\.md$' --format '%w%f' "$FULL_PATH" | while read FILE_PATH
 do
     # Only process .md files
-    if [[ "$FILE" == *.md ]]; then
-        FILE_PATH="$FULL_PATH/$FILE"
-
+    if [[ "$FILE_PATH" == *.md ]]; then
         # Check if the file is marked as 'status: raw' to avoid infinite loops
         if grep -q "status: raw" "$FILE_PATH"; then
-            echo "Detected raw note: $FILE. Formatting..."
-            # Call the snapformat tool
-            "$HOME/.local/bin/snapformat" "$FILE"
-            echo "Finished formatting $FILE."
+            FILE=$(basename "$FILE_PATH")
+            echo "Detected raw note: $FILE_PATH. Formatting..."
+            # Call the snapformat tool with the absolute path
+            "$HOME/.local/bin/snapformat" "$FILE_PATH"
+            echo "Finished formatting $FILE_PATH."
         fi
     fi
 done

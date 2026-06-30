@@ -12,10 +12,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Hyprland (Alt+Y)
      │
      ▼
-snapnote                 ── writes raw .md ──▶  ~/Work/personal_notes/snapnotes/
+snapnote                 ── writes raw .md ──▶  ~/Work/personal_notes/snapnotes/<folder>/
                                               (status: raw)
+                                                    ▲
+                                                    │  (user-confirmed folder)
                                                     │
-                                                    │  inotifywait CLOSE_WRITE
+                                              snapclassify
+                                              (Ollama API, closed-list prompt)
+                                                    ▲
+                                                    │
+                                              snapnote reads wl-paste
+                                                    │
+                                                    │  inotifywait -r CLOSE_WRITE
                                                     ▼
                                               snapnote-daemon  (systemd --user)
                                                     │
@@ -26,19 +34,20 @@ snapnote                 ── writes raw .md ──▶  ~/Work/personal_notes/
                                           Ollama Cloud API  (gpt-oss:120b)
                                                     │
                                                     ▼
-                                              Same .md, overwritten
+                                              Same .md, overwritten in place
                                               (status: atomic)
 ```
 
-The pipeline is the whole product. There is no application code beyond these three scripts.
+The pipeline is the whole product. There is no application code beyond these four scripts.
 
 **Scripts (in repo root, all `bash`):**
-- `snapnote` — synchronous capture. Reads `wl-paste`, derives a filename from the first non-blank line (≤30 chars, alnum/space/`.`/`_`/`-`), writes the file with `status: raw` frontmatter, shows a `notify-send` toast, and optionally prompts `zenity` to open the note via the `obsidian://` URI scheme.
-- `snapnote-daemon` — long-running watcher. `inotifywait -m -e close_write` on the vault directory; for each `.md` whose contents match `status: raw`, shells out to `snapformat`. The `status: raw` guard is the loop-breaker — the atomic write is what allows this script to ignore its own output.
+- `snapnote` — synchronous capture. Reads `wl-paste`, derives a filename from the first non-blank line (≤30 chars, alnum/space/`.`/`_`/`-`). Calls `snapclassify` to suggest a subject folder, then shows a `zenity` dialog letting the user accept, pick a different folder from a list, create a new folder on the spot, or cancel. Writes the file with `status: raw` frontmatter into the chosen subfolder. Shows a `notify-send` toast, and optionally prompts `zenity` to open the note via the `obsidian://` URI scheme.
+- `snapclassify` — stateless helper. Reads note text from stdin, sends a closed-list prompt to the same Ollama endpoint, prints one folder name (or `root`) on stdout. On any failure, prints `root` and exits 0 — it must never block capture. The prompt is in `classifier_prompt.txt` (separate file so it's easy to tune).
+- `snapnote-daemon` — long-running watcher. `inotifywait -m -r -e close_write --include '\.md$'` on the vault directory (recursive so it sees subfolders). For each `.md` whose contents match `status: raw`, shells out to `snapformat` with the absolute path. The `status: raw` guard is the loop-breaker — the atomic write is what allows this script to ignore its own output.
 - `snapformat` — AI transformer. POSTs the raw content to the Ollama chat API with a long "high-precision educational architect" prompt that demands a specific Study-Guide layout (numbered sections, `where` blocks, comparison tables, Key Points, Memory Trick, LaTeX). Expects the model to reply with a JSON object `{title, content}`. Overwrites the same file with new frontmatter (`status: atomic`).
 
 **External wiring (paths the scripts assume):**
-- `~/.local/bin/snapnote`, `~/.local/bin/snapformat`, `~/.local/bin/snapnote-daemon` — symlinks into this repo. Hyprland's `bind = ALT, Y, exec, …` calls `~/.local/bin/snapnote`.
+- `~/.local/bin/snapnote`, `~/.local/bin/snapformat`, `~/.local/bin/snapnote-daemon`, `~/.local/bin/snapclassify` — symlinks into this repo. Hyprland's `bind = ALT, Y, exec, …` calls `~/.local/bin/snapnote`.
 - `~/.config/systemd/user/snapnote-formatter.service` — symlink into `systemd/snapnote-formatter.service` here. The `ExecStart` line still hardcodes the `~/.local/bin/snapnote-daemon` path, so the symlink chain is what keeps it working.
 - `~/.config/snapnote/config.json` — real file with API keys. **Never edit anything in the repo to point at it differently; the script reads from this exact path.**
 - `~/Work/personal_notes/snapnotes/` — the Obsidian vault output directory. Hardcoded as `VAULT_FOLDER`/`SNAPNOTES_DIR` in two scripts.

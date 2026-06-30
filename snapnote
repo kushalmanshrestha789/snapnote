@@ -1,6 +1,10 @@
 #!/bin/bash
 # Save clipboard content as a raw Obsidian note.
-# Fast and reliable capture, without AI processing.
+# Step 1: capture clipboard
+# Step 2: AI-classify into one of the existing snapnotes/ subfolders
+# Step 3: confirm with the user (or let them pick / create a new folder)
+# Step 4: write the raw note into the chosen subfolder; the daemon will
+#         format it in place.
 
 # --- Configuration ---
 VAULT_FOLDER="$HOME/Work/personal_notes"
@@ -30,25 +34,160 @@ else
     FILENAME="${RAW_TITLE}.md"
 fi
 
+# --- Folder selection ---
+# List current subfolders for the pick-another dialog.
+mapfile -t SUBFOLDERS < <(find "$FULL_PATH" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort)
+
+# Ask the AI to classify. On any failure snapclassify prints "root".
+SUGGESTED=$(echo "$CONTENT" | snapclassify)
+
+# If the suggestion isn't a known folder (defensive: should not happen),
+# treat it as root.
+case " root ${SUBFOLDERS[*]} " in
+    *" $SUGGESTED "*) ;;
+    *) SUGGESTED="root" ;;
+esac
+
+# Show one zenity question with up to four real buttons.
+if [ "$SUGGESTED" = "root" ]; then
+    QUESTION="No subject match. Save in snapnotes/ root, or pick a folder?"
+    SUGGEST_LABEL="Save in root"
+    DEFAULT="Pick another"
+else
+    QUESTION="Detected subject: $SUGGESTED\n\nSave here, or pick another folder?"
+    SUGGEST_LABEL="Use $SUGGESTED"
+    DEFAULT="Use $SUGGESTED"
+fi
+
+CHOICE=$(zenity --question \
+    --title="Snapnote — Folder" \
+    --text="$QUESTION" \
+    --ok-label="$SUGGEST_LABEL" \
+    --cancel-label="Pick another" \
+    --extra-button="New folder…" \
+    --extra-button="Cancel" \
+    --default-cancel \
+    --width=420 2>/dev/null)
+RC=$?
+
+# Map outcomes to a target folder
+case "$RC:$CHOICE" in
+    "0:")  # user clicked the default button
+        TARGET_FOLDER="$SUGGESTED"
+        ;;
+    "0:New folder…"|"1:New folder…")
+        NEW_NAME=$(zenity --entry \
+            --title="New folder" \
+            --text="Name for the new folder under snapnotes/:" \
+            --width=420 2>/dev/null)
+        if [ -z "$NEW_NAME" ]; then
+            exit 0
+        fi
+        # Sanitize: alnum, space, dot, underscore, dash
+        SANITIZED=$(echo "$NEW_NAME" | tr -dc '[:alnum:] \._-')
+        SANITIZED=$(echo "$SANITIZED" | xargs)
+        if [ -z "$SANITIZED" ]; then
+            notify-send "Snapnote" "Invalid folder name."
+            exit 0
+        fi
+        mkdir -p "$FULL_PATH/$SANITIZED"
+        TARGET_FOLDER="$SANITIZED"
+        ;;
+    "0:Cancel"|"1:Cancel"|"1:")  # "Pick another" or Cancel
+        # Build a list for the pick-another dialog
+        LIST_ARGS=()
+        if [ "$SUGGESTED" != "root" ]; then
+            LIST_ARGS+=("TRUE" "Root (snapnotes/)")
+        else
+            LIST_ARGS+=("TRUE" "Root (snapnotes/)")
+        fi
+        for f in "${SUBFOLDERS[@]}"; do
+            if [ "$f" = "$SUGGESTED" ]; then
+                LIST_ARGS+=("TRUE" "$f")
+            else
+                LIST_ARGS+=("FALSE" "$f")
+            fi
+        done
+        LIST_ARGS+=("FALSE" "➕  New folder…")
+
+        PICKED=$(zenity --list \
+            --title="Snapnote — Pick a folder" \
+            --text="Choose where to save this note:" \
+            --radiolist \
+            --column="Pick" --column="Folder" \
+            --hide-column=1 \
+            --width=420 --height=320 \
+            "${LIST_ARGS[@]}" 2>/dev/null)
+
+        if [ -z "$PICKED" ]; then
+            exit 0
+        fi
+
+        if [ "$PICKED" = "➕  New folder…" ]; then
+            NEW_NAME=$(zenity --entry \
+                --title="New folder" \
+                --text="Name for the new folder under snapnotes/:" \
+                --width=420 2>/dev/null)
+            if [ -z "$NEW_NAME" ]; then
+                exit 0
+            fi
+            SANITIZED=$(echo "$NEW_NAME" | tr -dc '[:alnum:] \._-' | xargs)
+            if [ -z "$SANITIZED" ]; then
+                notify-send "Snapnote" "Invalid folder name."
+                exit 0
+            fi
+            mkdir -p "$FULL_PATH/$SANITIZED"
+            TARGET_FOLDER="$SANITIZED"
+        elif [ "$PICKED" = "Root (snapnotes/)" ]; then
+            TARGET_FOLDER="root"
+        else
+            TARGET_FOLDER="$PICKED"
+        fi
+        ;;
+    *)
+        # User closed the window or pressed Esc → cancel
+        exit 0
+        ;;
+esac
+
+# Resolve the final write path
+if [ "$TARGET_FOLDER" = "root" ] || [ -z "$TARGET_FOLDER" ]; then
+    WRITE_DIR="$FULL_PATH"
+else
+    mkdir -p "$FULL_PATH/$TARGET_FOLDER"
+    WRITE_DIR="$FULL_PATH/$TARGET_FOLDER"
+fi
+
+WRITE_PATH="$WRITE_DIR/$FILENAME"
+
 # Save as raw content with minimal frontmatter
-cat <<EOF > "$FULL_PATH/$FILENAME"
+cat <<EOF > "$WRITE_PATH"
 ---
 created: $(date +"%Y-%m-%d %H:%M")
 source: clipboard
 status: raw
+folder: $TARGET_FOLDER
 ---
 # Raw Capture: $RAW_TITLE
 
 $CONTENT
 EOF
 
-# Notification
-notify-send "Snapnote" "Raw capture saved: $FILENAME"
+# Notification — show the chosen folder for clarity
+if [ "$TARGET_FOLDER" = "root" ] || [ -z "$TARGET_FOLDER" ]; then
+    notify-send "Snapnote" "Raw capture saved: $FILENAME"
+else
+    notify-send "Snapnote" "Saved → $TARGET_FOLDER/$FILENAME"
+fi
 
-# OPEN IN OBSIDIAN
+# Offer to open in Obsidian
 if command -v zenity >/dev/null 2>&1; then
-    if zenity --question --title="Open Note?" --text="Would you like to open '$FILENAME' in Obsidian?" --width=300; then
-        ENCODED_PATH=$(jq -rn --arg p "$SNAPNOTES_DIR/$FILENAME" '$p | @uri')
+    if zenity --question --title="Open Note?" --text="Would you like to open '$FILENAME' in Obsidian?" --width=300 2>/dev/null; then
+        OBSIDIAN_PATH="$SNAPNOTES_DIR"
+        if [ "$TARGET_FOLDER" != "root" ] && [ -n "$TARGET_FOLDER" ]; then
+            OBSIDIAN_PATH="$SNAPNOTES_DIR/$TARGET_FOLDER"
+        fi
+        ENCODED_PATH=$(jq -rn --arg p "$OBSIDIAN_PATH/$FILENAME" '$p | @uri')
         xdg-open "obsidian://open?vault=$VAULT_NAME&file=$ENCODED_PATH"
     fi
 fi
