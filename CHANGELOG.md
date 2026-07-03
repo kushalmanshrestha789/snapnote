@@ -5,6 +5,42 @@ All notable changes to snapnote are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] — 2026-07-03
+
+Stop tracking the pre-built `snapnote-hotkey.exe` in the source repo. v0.2.2
+inverted the .gitignore to allow tracking it; that was the wrong call —
+compiled binaries belong in GitHub Release assets, not the source tree
+(merges-on-binary, bloat on clone, conflicts in PRs). The .exe is now
+hosted on the [Releases page](https://github.com/kushalmanshrestha789/snapnote/releases)
+and the install flow downloads it from there.
+
+### Changed
+- `.gitignore` — `windows/dist/` is now fully ignored. The previous
+  v0.2.2 pattern (`windows/dist/*` with `!windows/dist/snapnote-hotkey.exe`
+  re-include) is reverted.
+- `windows/install.ps1` step 8 — State A (pre-built .exe) now looks for
+  `%USERPROFILE%\.local\bin\snapnote-hotkey.exe` (where the user puts it
+  after downloading from a Release) instead of `windows\dist\` (the
+  in-repo location that no longer exists). State C's error message
+  points at the GitHub Releases page directly.
+- `README.md` Windows install block — new "1. Get the pre-built
+  snapnote-hotkey.exe from a GitHub Release" step before the
+  `git clone` / `install.ps1` block. Includes a one-line
+  `Invoke-WebRequest` snippet for downloading from the release asset
+  URL.
+- `windows/docs/windows-port-notes.md` "Building a standalone
+  snapnote-hotkey.exe" section rewritten for the Release flow: the
+  build artifact is uploaded via `gh release create` (or the GitHub
+  web UI), not `git commit`. End-user download + install is two
+  commands: `Invoke-WebRequest` to fetch the asset, then `install.ps1`.
+
+### Note
+- The `.exe` was never actually committed in v0.2.2 (the v0.2.2 commit
+  only changed `.gitignore`, install.ps1, and the build script — no
+  binary in the tree), so no `git rm --cached` cleanup is needed. If
+  you did a local build that created `windows/dist/snapnote-hotkey.exe`,
+  it's already excluded by this commit's `.gitignore` update.
+
 ## [0.2.2] — 2026-07-03
 
 Ship a pre-built standalone `snapnote-hotkey.exe` so end users never need

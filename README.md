@@ -18,13 +18,26 @@ To uninstall: `./uninstall.sh` (leaves your config and notes in place).
 
 ### Windows (10 / 11)
 
+**1. Get the pre-built `snapnote-hotkey.exe` from a GitHub Release** (recommended — no AutoHotkey install required):
+
+1. Visit the [Releases page](https://github.com/kushalmanshrestha789/snapnote/releases) and download `snapnote-hotkey.exe` from the latest release.
+2. Place it at `%USERPROFILE%\.local\bin\snapnote-hotkey.exe`:
+   ```powershell
+   # From the folder you downloaded to:
+   Move-Item .\snapnote-hotkey.exe $env:USERPROFILE\.local\bin\snapnote-hotkey.exe
+   ```
+
+**2. Clone and run the installer:**
+
 ```powershell
 git clone https://github.com/kushalmanshrestha789/snapnote.git C:\projects\snapnote
 cd C:\projects\snapnote\windows
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-AutoHotkey v2 is **optional** if the repo ships a pre-built `windows/dist/snapnote-hotkey.exe` (the v0.2.2+ installer prefers the `.exe` and falls back to AHK v2 only if it's missing). The installer copies scripts to `%USERPROFILE%\.local\bin\`, registers a Task Scheduler task, and creates a `shell:startup` shortcut for the hotkey — none of that needs admin.
+The installer copies scripts to `%USERPROFILE%\.local\bin\`, registers a Task Scheduler task, and creates a `shell:startup` shortcut that runs the pre-built `snapnote-hotkey.exe` — none of that needs admin.
+
+**Alternative to step 1:** if you'd rather not download a binary, [install AutoHotkey v2](https://www.autohotkey.com/download/) (pick the **v2.0** download) and re-run `install.ps1`. The installer will fall back to running `hotkey.ahk` via the AHK v2 runtime. The pre-built `.exe` is still the recommended path because it removes the AHK dependency.
 
 When you press **Alt+Y**, a brief "snapnote: capturing…" tooltip near the cursor confirms the hotkey fired, then the folder picker dialog appears. If nothing happens at all, see the "Hotkey is not firing" troubleshooting section in [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md).
 

@@ -149,7 +149,7 @@ The rewritten `hotkey.ahk` shows a 1.5-second "snapnote: capturing…" tooltip n
 
 ## Building a standalone `snapnote-hotkey.exe`
 
-The v0.2.2+ installer prefers a pre-built `.exe` over the AHK v2 runtime + `.ahk` combination. The `.exe` is fully self-contained — no AutoHotkey install, no v1/v2 detection, no script-management headaches. **The end user just runs `install.ps1` and Alt+Y works.**
+The v0.2.2+ installer prefers a pre-built `.exe` over the AHK v2 runtime + `.ahk` combination. The `.exe` is fully self-contained — no AutoHotkey install, no v1/v2 detection, no script-management headaches. **The end user just downloads it from the GitHub Releases page, drops it in `~/.local/bin/`, and Alt+Y works.**
 
 ### How the .exe is produced
 
@@ -170,15 +170,38 @@ The v0.2.2+ installer prefers a pre-built `.exe` over the AHK v2 runtime + `.ahk
    Size   : 1.42 MB (1492992 bytes)
    SHA256 : <hash>
    ```
-4. **Test it:** double-click `dist\snapnote-hotkey.exe` in Explorer. The system-tray AHK icon should appear. Press **Alt+Y** — you should see the "snapnote: capturing…" tooltip near the cursor and the folder picker dialog. If that works, commit the binary:
+4. **Test it:** double-click `dist\snapnote-hotkey.exe` in Explorer. The system-tray AHK icon should appear. Press **Alt+Y** — you should see the "snapnote: capturing…" tooltip near the cursor and the folder picker dialog. If that works, the binary is ready to upload.
+
+### Distributing via GitHub Releases (NOT the source repo)
+
+The `.exe` is hosted as a **GitHub Release asset**, not committed to the source repo. This keeps the repo lightweight, avoids merge conflicts on binary diffs, and follows the [recommended practice](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) for distributing compiled artifacts.
+
+To upload a new build:
+
+1. Build it (steps above).
+2. Create a new GitHub Release. From PowerShell with the `gh` CLI:
    ```powershell
-   git add windows/dist/snapnote-hotkey.exe
-   git commit -m "chore(windows): ship pre-built snapnote-hotkey.exe"
+   cd C:\path\to\snapnote
+   git tag v0.2.3
+   git push origin v0.2.3
+   gh release create v0.2.3 `
+       --title "v0.2.3" `
+       --notes-file release-notes.md `
+       windows\dist\snapnote-hotkey.exe
    ```
+   Or via the GitHub web UI: <https://github.com/kushalmanshrestha789/snapnote/releases/new> → upload `windows\dist\snapnote-hotkey.exe` as a release asset.
+3. End users then download it from <https://github.com/kushalmanshrestha789/snapnote/releases> and place it at `%USERPROFILE%\.local\bin\snapnote-hotkey.exe` before running `install.ps1`.
 
-### Distributing
+The download + install is two commands:
+```powershell
+# Download (replace URL with the actual release asset URL)
+Invoke-WebRequest -Uri "https://github.com/kushalmanshrestha789/snapnote/releases/latest/download/snapnote-hotkey.exe" `
+                  -OutFile "$env:USERPROFILE\.local\bin\snapnote-hotkey.exe"
 
-Once committed, every user who runs `git clone` + `install.ps1` gets the pre-built `.exe` automatically. They never need to install AutoHotkey v2, and there's no v1/v2 detection to fail.
+# Then run the installer as usual
+cd C:\path\to\snapnote\windows
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
 
 ### When to rebuild
 
@@ -186,7 +209,7 @@ Rebuild the `.exe` whenever `hotkey.ahk` changes — the binary embeds the scrip
 
 ### Why we don't auto-build on install
 
-`Ahk2Exe` is a separate download (~3 MB) on top of the AHK v2 install. Auto-building on install would require either shipping `Ahk2Exe.exe` in the repo (bloat), or asking the user to install yet another tool. Committing the compiled output once and reusing it is simpler.
+`Ahk2Exe` is a separate download (~3 MB) on top of the AHK v2 install. Auto-building on install would require either shipping `Ahk2Exe.exe` in the repo (bloat), or asking the user to install yet another tool. A release-page download is simpler and standard practice.
 
 ## Why we kept the hotkey as a separate `.ahk` file
 

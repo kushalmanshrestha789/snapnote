@@ -6,8 +6,8 @@
 secrets/
 
 # Windows hotkey build outputs.
-# Track the pre-built snapnote-hotkey.exe (committed so end users don't
-# need to install AutoHotkey v2), but ignore any intermediate Ahk2Exe
-# artifacts (custom .bin, .ico, etc.) that someone might add later.
-windows/dist/*
-!windows/dist/snapnote-hotkey.exe
+# Built via windows/build-hotkey-exe.ps1. Hosted as a GitHub Release
+# asset, NOT committed to the source repo. See README.md "Install"
+# (Windows) and windows/docs/windows-port-notes.md ("Building a
+# standalone snapnote-hotkey.exe") for the build + download flow.
+windows/dist/
