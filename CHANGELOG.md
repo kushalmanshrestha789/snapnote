@@ -5,6 +5,59 @@ All notable changes to snapnote are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] — 2026-07-03
+
+Linux installer + uninstaller bring the Linux side of the pipeline to feature
+parity with the Windows one-shot `install.ps1` / `uninstall.ps1`.
+
+### Added
+- `install.sh` — one-shot Linux installer at the repo root. Eight numbered
+  steps, all idempotent: tool preflight (`wl-paste`/`inotifywait`/`jq`/`curl`/
+  `notify-send`/`zenity`/`xdg-open`/`systemctl`), XDG dir creation, symlinking
+  the four scripts plus `classifier_prompt.txt` into `~/.local/bin/`,
+  bootstrapping `~/.config/snapnote/config.json` from `config.example.json`
+  (if missing), rendering the systemd --user unit from a new
+  `systemd/snapnote-formatter.service.in` template with `$HOME` substituted,
+  `daemon-reload` + `enable --now`, restarting the service so the user sees
+  it work without logging out, and printing the Hyprland
+  `bind = ALT, Y, exec, ~/.local/bin/snapnote` line for manual paste into
+  `~/.config/hypr/bindings.conf`. Mirrors the structure of `windows/install.ps1`.
+- `uninstall.sh` — reverse of `install.sh`. Stops and disables the service,
+  removes the rendered systemd unit, removes the five `~/.local/bin/`
+  symlinks (but only if they point into this repo), prints the preserved
+  config + vault block, and offers to remove the empty parent dirs. Leaves
+  the user's `config.json` and Obsidian vault untouched. Mirrors
+  `windows/uninstall.ps1`.
+- Top-level `README.md` "Install" section: copy-pasteable `git clone` +
+  `./install.sh` (Linux) and `git clone` + `install.ps1` (Windows) blocks
+  near the top of the file. Replaces the prior "follow this guide" pointer
+  with concrete commands.
+
+### Changed
+- `systemd/snapnote-formatter.service` renamed to
+  `systemd/snapnote-formatter.service.in`. The tracked unit now contains a
+  `__HOME__` placeholder and is rendered into
+  `~/.config/systemd/user/snapnote-formatter.service` at install time. This
+  fixes the hardcoded `/home/cipher` path that previously meant the tracked
+  unit only worked on one machine.
+- `CLAUDE.md` — Repository layout now lists `install.sh` and `uninstall.sh`
+  and renames the systemd entry to `*.service.in`; the *External wiring
+  (Linux)* section now describes the wiring as the installer's output and
+  points at the rendered (not symlinked) unit; the *Common commands (Linux)*
+  block adds `./install.sh` as the canonical first-time setup.
+- `docs/system_documentation.md` and `docs/README.md` — one-line pointer at
+  `./install.sh`. The deep-dive content of `system_documentation.md` is
+  unchanged.
+
+### Notes
+- `install.sh` does **not** edit `~/.config/hypr/bindings.conf`. The Hyprland
+  binding is one user-edited line; the installer prints it for the user to
+  paste, matching the existing manual workflow.
+- `install.sh` aborts (rather than warns-and-continues, the way
+  `windows/install.ps1` does for AutoHotkey) when a required tool is
+  missing. Half-installed Linux pipelines fail in ways the user can't debug
+  from the GUI; a hard preflight fail is easier to recover from.
+
 ## [0.1.0] — 2026-06-30
 
 First public release. The core capture-classify-format loop is implemented on

@@ -3,7 +3,7 @@ Description=Snapnote AI Auto-Formatter Daemon
 After=network.target
 
 [Service]
-ExecStart=/home/cipher/.local/bin/snapnote-daemon
+ExecStart=__HOME__/.local/bin/snapnote-daemon
 Restart=always
 RestartSec=3
 StandardOutput=journal

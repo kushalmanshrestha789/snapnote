@@ -65,13 +65,17 @@ The two paths share everything below the `Alt+Y` keypress: the classifier prompt
 ├── classifier_prompt.txt           # classifier prompt (top-level; byte-identical
 │                                   #   to the windows/ copy)
 │
+├── install.sh                      # one-shot Linux installer (8 steps, idempotent)
+├── uninstall.sh                    # reverse of install.sh
+│
 ├── snapnote                        # Linux capture + classify + confirm + write
 ├── snapclassify                    # Linux AI folder classifier
 ├── snapformat                      # Linux AI atomic-note transformer
 ├── snapnote-daemon                 # Linux recursive inotifywait watcher
 │
 ├── systemd/
-│   └── snapnote-formatter.service  # systemd --user unit for the daemon
+│   └── snapnote-formatter.service.in   # template; rendered to ~/.config/systemd/user/
+│                                       # at install time with $HOME substituted
 │
 ├── docs/
 │   ├── README.md                   # index of per-platform docs
@@ -79,7 +83,6 @@ The two paths share everything below the `Alt+Y` keypress: the classifier prompt
 │   └── future_features.md          # 20 prioritized feature ideas
 │
 └── windows/                        # Windows port (PowerShell + AutoHotkey v2)
-    ├── README.md                   # Windows install guide
     ├── CLAUDE.md                   # Windows-specific CLAUDE.md (Windows-only details)
     ├── hotkey.ahk                  # AutoHotkey v2 global hotkey
     ├── snapnote.ps1                # Windows capture + classify + confirm + write
@@ -121,8 +124,8 @@ When working on platform-specific code, **read the per-platform CLAUDE.md** for 
 ## External wiring (paths the scripts assume)
 
 **Linux:**
-- `~/.local/bin/snapnote`, `~/.local/bin/snapformat`, `~/.local/bin/snapnote-daemon`, `~/.local/bin/snapclassify` — symlinks into this repo. Hyprland's `bind = ALT, Y, exec, …` calls `~/.local/bin/snapnote`.
-- `~/.config/systemd/user/snapnote-formatter.service` — symlink into `systemd/snapnote-formatter.service` here. The `ExecStart` line still hardcodes the `~/.local/bin/snapnote-daemon` path, so the symlink chain is what keeps it working.
+- `~/.local/bin/snapnote`, `~/.local/bin/snapformat`, `~/.local/bin/snapnote-daemon`, `~/.local/bin/snapclassify`, `~/.local/bin/classifier_prompt.txt` — symlinks into this repo, created by `./install.sh`. Hyprland's `bind = ALT, Y, exec, …` calls `~/.local/bin/snapnote`.
+- `~/.config/systemd/user/snapnote-formatter.service` — a real file (not a symlink) rendered at install time from `systemd/snapnote-formatter.service.in` with `$HOME` substituted. The template's `__HOME__` placeholder is what makes the installer portable to any user.
 - `~/.config/snapnote/config.json` — real file with API keys. **Never edit anything in the repo to point at it differently; the script reads from this exact path.**
 - `~/Work/personal_notes/snapnotes/` — the Obsidian vault output directory. Hardcoded as `VAULT_FOLDER`/`SNAPNOTES_DIR` in two scripts.
 
@@ -143,6 +146,9 @@ When working on platform-specific code, **read the per-platform CLAUDE.md** for 
 
 **Linux:**
 ```bash
+# First-time setup (one command, idempotent)
+./install.sh
+
 # Tail the daemon (the most useful debug surface)
 journalctl --user -u snapnote-formatter.service -f
 

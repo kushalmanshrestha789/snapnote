@@ -2,6 +2,34 @@
 
 Clipboard → Obsidian "Atomic Note" pipeline, bound to **Alt+Y** on Linux (Hyprland) and Windows (AutoHotkey v2). The same product, the same configuration file format, the same frontmatter contract — two platform implementations.
 
+## Install
+
+### Linux (Hyprland / Wayland)
+
+```bash
+git clone https://github.com/kushalmanshrestha789/snapnote.git ~/projects/snapnote
+cd ~/projects/snapnote
+./install.sh
+```
+
+`install.sh` handles every step: tool preflight, `~/.local/bin` symlinks, `~/.config/snapnote/config.json` bootstrap, systemd --user unit, service start. Re-running it is safe. When the installer finishes it prints the Hyprland binding line — add it to `~/.config/hypr/bindings.conf` and run `hyprctl reload`.
+
+To uninstall: `./uninstall.sh` (leaves your config and notes in place).
+
+### Windows (10 / 11)
+
+```powershell
+git clone https://github.com/kushalmanshrestha789/snapnote.git C:\projects\snapnote
+cd C:\projects\snapnote\windows
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+Requires [AutoHotkey v2](https://www.autohotkey.com/download/) (the installer will warn if it's missing). The script handles scripts, user PATH, Task Scheduler registration, and the `shell:startup` shortcut for `hotkey.ahk`.
+
+To uninstall: `powershell -ExecutionPolicy Bypass -File uninstall.ps1` (leaves your config and notes in place).
+
+---
+
 ```
 Alt+Y
   │
@@ -33,16 +61,17 @@ This repository ships two parallel implementations. Pick your platform, follow i
 
 ### Linux (Hyprland / Wayland)
 
-- **Install guide:** [docs/system_documentation.md](docs/system_documentation.md) — bash scripts, symlinks, systemd unit, Obsidian URI scheme.
+- **Install:** `./install.sh` from the repo root — idempotent 8-step installer (tool preflight, `~/.local/bin` symlinks, `config.json` bootstrap, systemd --user unit, service start, Hyprland binding hint). See [Install](#install) above.
 - **Status:** original implementation. Mature.
-- **Scripts:** `snapnote`, `snapclassify`, `snapformat`, `snapnote-daemon` (root of this repo).
-- **Hotkey wiring:** one line in `~/.config/hypr/bindings.conf`.
+- **Scripts:** `snapnote`, `snapclassify`, `snapformat`, `snapnote-daemon` (root of this repo), plus `install.sh` / `uninstall.sh`.
+- **Hotkey wiring:** one line in `~/.config/hypr/bindings.conf` (printed by the installer at the end of the run).
 
 ### Windows (10 / 11)
 
-- **Install guide:** [windows/README.md](windows/README.md) — PowerShell scripts, AutoHotkey v2 hotkey, Task Scheduler, WinForms folder picker.
+- **Install:** `install.ps1` from `windows/` — one-shot installer (see [Install](#install) above).
+- **Install guide:** [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md) — PowerShell scripts, AutoHotkey v2 hotkey, Task Scheduler, WinForms folder picker.
 - **Status:** complete port. Feature-parity with Linux (see [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md) for the full feature-by-feature mapping).
-- **Scripts:** `windows/snapnote.ps1`, `windows/snapclassify.ps1`, `windows/snapformat.ps1`, `windows/snapnote-watcher.ps1`, `windows/hotkey.ahk`, `windows/install.ps1`.
+- **Scripts:** `windows/snapnote.ps1`, `windows/snapclassify.ps1`, `windows/snapformat.ps1`, `windows/snapnote-watcher.ps1`, `windows/hotkey.ahk`, `windows/install.ps1`, `windows/uninstall.ps1`.
 - **Hotkey wiring:** `install.ps1` registers an autostart shortcut for `hotkey.ahk` in `shell:startup`.
 
 ## Shared contracts

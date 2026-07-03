@@ -1,5 +1,11 @@
 # Snapnote System Documentation
 
+## Install
+
+Run `./install.sh` from the repo root. The script handles every step of the wiring described in this file (tool preflight, `~/.local/bin` symlinks, `~/.config/snapnote/config.json` bootstrap, systemd --user unit, service start, Hyprland binding hint). It is idempotent — re-running it is a no-op.
+
+This file is the *what* and *why*; the script is the *how*.
+
 ## Overview
 Snapnote is an automated pipeline that captures clipboard content and transforms it into professional, structured "Atomic Notes" (Study Guides) for Obsidian.
 
