@@ -5,6 +5,65 @@ All notable changes to snapnote are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] — 2026-07-03
+
+Fixes the Windows Alt+Y hotkey. The previous `hotkey.ahk` had three problems
+that combined into "nothing happens when I press Alt+Y":
+
+1. Path resolution via `A_AppData "\..\..\.local\bin\..."` is fragile — it
+   depends on `%APPDATA%` walking up exactly two levels to `%USERPROFILE%`,
+   which is the conventional default but not guaranteed.
+2. No visual feedback. PowerShell is launched in a hidden window, so any
+   error in `snapnote.ps1` is invisible. The user had no way to tell
+   whether the hotkey fired, whether the script was missing, or whether
+   the launch failed.
+3. The installer copied only the four `.ps1` scripts to `~/.local/bin/`.
+   The startup shortcut pointed at the repo's `hotkey.ahk`, so moving the
+   repo broke the hotkey. The installer also did not distinguish AHK v1
+   from v2 installs — a v1 install would silently fail to run the v2
+   script.
+
+### Changed
+- `windows/hotkey.ahk` rewritten using AHK v2 best practices:
+  - Uses `A_ScriptDir` to find `snapnote.ps1` next to itself. install.ps1
+    now installs both files to the same directory, so the path resolution
+    is independent of `%APPDATA%`, `%USERPROFILE%`, or repo location.
+  - Drops the redundant `#UseHook` directive (v2 uses the hook by default
+    for hotkeys — confirmed against the
+    [v2 docs](https://www.autohotkey.com/docs/v2/lib/_UseHook.htm)).
+  - Uses `Format()` to build the PowerShell command line, instead of
+    relying on implicit string concatenation.
+  - On Alt+Y, shows a 1.5-second "snapnote: capturing…" tooltip near the
+    cursor so the user has visible confirmation the hotkey fired. If
+    `snapnote.ps1` is missing, the tooltip is replaced with a clear
+    error MsgBox telling the user to re-run `install.ps1`.
+
+- `windows/install.ps1` rewritten for the new hotkey wiring:
+  - **Copies `hotkey.ahk` to `%USERPROFILE%\.local\bin\`** (alongside the
+    `.ps1` scripts), and points the `shell:startup` shortcut at the
+    *copied* file. The wiring now survives moving or renaming the repo.
+  - Probes well-known AHK v2 install locations first
+    (`%ProgramFiles%\AutoHotkey\v2\`, the WOW6432 node, the MSIX install
+    path) before falling back to PATH lookup. Warns explicitly if the
+    resolved `.exe` is not in a `\v2\` subfolder (i.e., a v1 install),
+    since a v1 install cannot run `#Requires AutoHotkey v2.0` scripts.
+
+- `windows/uninstall.ps1` now removes `hotkey.ahk` from `~/.local/bin/`
+  along with the four `.ps1` scripts.
+
+- `windows/docs/windows-port-notes.md` gets a new "Hotkey is not firing"
+  troubleshooting section with seven ordered checks, including the
+  manual double-click test, the v1-vs-v2 detection snippet, and a guide
+  to the system-tray AHK icon.
+
+### Notes
+- No change to the capture flow (`snapnote.ps1`) or the watcher
+  (`snapnote-watcher.ps1`). The fix is entirely in the hotkey layer and
+  the installer wiring.
+- The Linux `install.sh` (v0.2.0) already used the equivalent pattern
+  (`readlink -f` for the prompt, real file for the rendered systemd
+  unit). The Windows side now matches.
+
 ## [0.2.0] — 2026-07-03
 
 Linux installer + uninstaller bring the Linux side of the pipeline to feature

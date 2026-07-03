@@ -81,3 +81,72 @@ The Linux version reads from `~/.config/snapnote/config.json`. The Windows versi
 | Failure → "atomic" formatter exits non-zero | ✓ | ✓ |
 
 The two repos are feature-parity complete. Future features added to either version should be ported to the other.
+
+## Hotkey is not firing — troubleshooting
+
+If pressing **Alt+Y** does nothing, work through this checklist in order. The most common cause is a v1 / v2 mismatch, or the autostart shortcut not being created.
+
+### 1. Confirm AutoHotkey v2 is installed (not v1)
+
+`hotkey.ahk` starts with `#Requires AutoHotkey v2.0`. A v1 install (`AutoHotkey.exe` somewhere in `C:\Windows\` or `%ProgramFiles%` without a `v2` subfolder) cannot run a v2 script — it will throw a syntax error on the `#Requires` line and exit silently.
+
+```powershell
+# Where is the .exe that would handle the hotkey?
+Get-Command AutoHotkey.exe | Select-Object -ExpandProperty Source
+# Should be inside a "\v2\" folder, e.g.
+#   C:\Program Files\AutoHotkey\v2\AutoHotkey.exe
+# If you see ...\AutoHotkey\AutoHotkey.exe (no \v2\), that's v1.
+```
+
+`install.ps1` v0.2.1+ warns explicitly when it detects a v1 install. Re-run it after installing v2 from <https://www.autohotkey.com/download/> (pick the "v2.0" download).
+
+### 2. Confirm the startup shortcut exists
+
+```powershell
+# Should print the .lnk's full path and target.
+$shortcut = Join-Path ([Environment]::GetFolderPath("Startup")) "snapnote-hotkey.lnk"
+if (Test-Path $shortcut) {
+    $wsh = New-Object -ComObject WScript.Shell
+    $lnk = $wsh.CreateShortcut($shortcut)
+    "Target:    $($lnk.TargetPath)"
+    "Args:      $($lnk.Arguments)"
+    "Workdir:   $($lnk.WorkingDirectory)"
+} else {
+    "Shortcut missing — re-run install.ps1"
+}
+```
+
+The shortcut's `TargetPath` should be `...\AutoHotkey\v2\AutoHotkey.exe` and `Args` should be `"C:\Users\<you>\.local\bin\hotkey.ahk"`.
+
+### 3. Run the hotkey script manually to test
+
+Double-click `%USERPROFILE%\.local\bin\hotkey.ahk` in Explorer. AHK v2 should launch silently (it lives in the system tray — look for the green "H" icon). Press **Alt+Y** — you should see a small "snapnote: capturing…" tooltip near the cursor, then either the folder-picker dialog (success) or an error MsgBox (failure, with details).
+
+If the tooltip appears but no PowerShell process spawns, the issue is in the `Run` line (see step 5). If nothing appears at all, the hotkey isn't being registered — check the system tray for the AHK icon, and confirm no other app has grabbed Alt+Y (e.g., some terminals reserve `Alt+Y` for tab/yank).
+
+### 4. Confirm the AHK process is running at all
+
+Open Task Manager → Details tab. There should be an `AutoHotkey v2.exe` process running as your user. If not, the autostart shortcut isn't firing at logon, or the .exe path in the shortcut is wrong. Re-run `install.ps1`.
+
+### 5. Confirm the PowerShell script path
+
+The hotkey launches `powershell.exe -File "<A_ScriptDir>\snapnote.ps1"`. `A_ScriptDir` is the directory the .ahk file lives in, which should be `%USERPROFILE%\.local\bin\`. To verify:
+
+```powershell
+Test-Path "$env:USERPROFILE\.local\bin\snapnote.ps1"   # must be True
+Test-Path "$env:USERPROFILE\.local\bin\hotkey.ahk"     # must be True
+```
+
+If either is False, the `install.ps1` step 2 didn't run cleanly — re-run it.
+
+### 6. PowerShell execution policy
+
+The hotkey launches with `-ExecutionPolicy Bypass` explicitly, so the system execution policy is overridden. If you still see a "running scripts is disabled" error, the issue is elsewhere (likely a UAC / non-interactive session split — the hotkey's PowerShell runs non-interactively, the policy bypass should cover it).
+
+### 7. The new version (v0.2.1+) prints a tooltip on success
+
+The rewritten `hotkey.ahk` shows a 1.5-second "snapnote: capturing…" tooltip near the cursor the moment Alt+Y fires. **If you see the tooltip, the hotkey is wired correctly** — the failure is downstream (in the PowerShell script, the API call, or the watcher). If you don't see the tooltip, the hotkey itself isn't firing — go back to step 1.
+
+## Why we kept the hotkey as a separate `.ahk` file
+
+PowerShell alone can register a global hotkey via the `RegisterHotKey` Win32 API + a hidden WinForms message loop, but the code is ugly and easy to get wrong. AHK v2 has had 20+ years to get the hotkey plumbing right, and the script is 30 lines instead of 200. The trade is one extra install step (AutoHotkey v2) for a much smaller, more reliable hotkey.
