@@ -6,7 +6,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 
 $binDir     = Join-Path $env:USERPROFILE ".local\bin"
 $startupDir = [Environment]::GetFolderPath("Startup")
-$ahkShortcut = Join-Path $startupDir "snapnote-hotkey.lnk"
+$hotkeyShortcut = Join-Path $startupDir "snapnote-hotkey.lnk"
 $taskName   = "SnapnoteWatcher"
 
 Write-Host "=== snapnote uninstaller ===" -ForegroundColor Cyan
@@ -22,8 +22,8 @@ if ($task) {
 }
 
 # 2. Remove the shell:startup shortcut
-if (Test-Path $ahkShortcut) {
-    Remove-Item $ahkShortcut -Force
+if (Test-Path $hotkeyShortcut) {
+    Remove-Item $hotkeyShortcut -Force
     Write-Host "Removed startup shortcut" -ForegroundColor Green
 } else {
     Write-Host "Startup shortcut not present" -ForegroundColor DarkGray
@@ -43,7 +43,7 @@ if ($newPath -ne $userPath) {
 # 4. Optionally remove the scripts (but keep config + vault)
 $remove = Read-Host "Remove installed scripts from $binDir? (y/N)"
 if ($remove -eq "y" -or $remove -eq "Y") {
-    $scripts = @("snapnote.ps1", "snapclassify.ps1", "snapformat.ps1", "snapnote-watcher.ps1", "hotkey.ahk", "snapnote-hotkey.exe", "classifier_prompt.txt")
+    $scripts = @("snapnote.ps1", "snapclassify.ps1", "snapformat.ps1", "snapnote-watcher.ps1", "snapnote-hotkey.cs", "snapnote-hotkey.exe", "classifier_prompt.txt")
     foreach ($s in $scripts) {
         $p = Join-Path $binDir $s
         if (Test-Path $p) {

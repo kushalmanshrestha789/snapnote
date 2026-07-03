@@ -23,7 +23,7 @@ foreach ($dir in @($binDir, $configDir, $vaultDir)) {
 }
 
 # 2. Copy scripts to %USERPROFILE%\.local\bin
-$scripts = @("snapnote.ps1", "snapclassify.ps1", "snapformat.ps1", "snapnote-watcher.ps1", "hotkey.ahk")
+$scripts = @("snapnote.ps1", "snapclassify.ps1", "snapformat.ps1", "snapnote-watcher.ps1", "snapnote-hotkey.cs")
 foreach ($s in $scripts) {
     $src = Join-Path $projectRoot $s
     $dst = Join-Path $binDir $s
@@ -88,108 +88,95 @@ Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
 
 # 8. Global hotkey wiring
 #
-# Three acceptable wiring states, in priority order:
-#   A. Pre-built .exe in %USERPROFILE%\.local\bin\  -> use it directly
-#   B. AHK v2 runtime present                       -> use it + hotkey.ahk
-#   C. Neither present                              -> print a clear error
+# Two acceptable wiring states, in priority order:
+#   A. Pre-built .exe in windows\dist\ or %USERPROFILE%\.local\bin\  -> use it directly
+#   B. No pre-built .exe -> compile from C# source using built-in csc.exe
+#   C. Neither works -> print a clear error
 #
-# State A is the recommended path for end users. The .exe is built by
-# windows/build-hotkey-exe.ps1 on a dev box with AHK v2 installed, then
-# uploaded as a GitHub Release asset. End users download it from the
-# release page and place it at %USERPROFILE%\.local\bin\snapnote-hotkey.exe
-# before running install.ps1. See README.md and
-# windows/docs/windows-port-notes.md for the full flow.
+# The pre-built .exe is produced by windows/build-hotkey-exe.ps1 using the
+# built-in .NET Framework C# compiler (csc.exe). It requires no runtime
+# dependencies beyond .NET Framework 4.x (ships with Windows 10/11).
 
-$ahkShortcut = Join-Path $startupDir "snapnote-hotkey.lnk"
-$binExe      = Join-Path $binDir "snapnote-hotkey.exe"
-$binScript   = Join-Path $binDir "hotkey.ahk"
-$releaseUrl  = "https://github.com/kushalmanshrestha789/snapnote/releases"
+$hotkeyShortcut = Join-Path $startupDir "snapnote-hotkey.lnk"
+$binExe         = Join-Path $binDir "snapnote-hotkey.exe"
+$distExe        = Join-Path $projectRoot "dist\snapnote-hotkey.exe"
+$csSource       = Join-Path $binDir "snapnote-hotkey.cs"
+$compiledExe    = $false
 
-# --- State A: pre-built .exe in ~/.local/bin ---
-$useExe = $false
-if (Test-Path $binExe) {
+# --- State A: pre-built .exe (from dist/ or already in ~/.local/bin) ---
+$prebuilt = $null
+if (Test-Path $distExe) { $prebuilt = $distExe }
+elseif (Test-Path $binExe) { $prebuilt = $binExe }
+
+if ($prebuilt) {
+    Copy-Item -Path $prebuilt -Destination $binExe -Force
+    Write-Host "Hotkey binary:  $binExe (pre-built)" -ForegroundColor DarkGray
+    $compiledExe = $true
+}
+
+# --- State B: compile from C# source using built-in csc.exe ---
+if (-not $compiledExe) {
+    $csc = "$env:windir\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+    if (-not (Test-Path $csc)) {
+        # Try 64-bit framework path
+        $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+    }
+
+    if (Test-Path $csc) {
+        if (Test-Path $csSource) {
+            Write-Host "Compiling snapnote-hotkey.exe from source..." -ForegroundColor Cyan
+            & $csc /nologo /target:winexe `
+                /reference:System.Windows.Forms.dll `
+                /reference:System.Drawing.dll `
+                /reference:System.dll `
+                /out:"$binExe" `
+                "$csSource" 2>&1 | Out-Null
+
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $binExe)) {
+                Write-Host "Hotkey binary:  $binExe (compiled from source)" -ForegroundColor DarkGray
+                $compiledExe = $true
+            } else {
+                Write-Warning "C# compilation failed."
+            }
+        } else {
+            Write-Warning "C# source not found at $csSource (step 2 should have copied it)"
+        }
+    }
+}
+
+# --- Apply: create startup shortcut or print error ---
+if ($compiledExe) {
     $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut($ahkShortcut)
+    $shortcut = $shell.CreateShortcut($hotkeyShortcut)
     $shortcut.TargetPath = $binExe
     $shortcut.Arguments = ""
     $shortcut.WorkingDirectory = $binDir
     $shortcut.Description = "snapnote Alt+Y global hotkey"
     $shortcut.Save()
-    Write-Host "Installed startup shortcut -> $ahkShortcut" -ForegroundColor Green
-    Write-Host "  Hotkey binary:  $binExe (pre-built, no AHK v2 needed)" -ForegroundColor DarkGray
-    $useExe = $true
-}
-
-# --- State B: AHK v2 runtime + .ahk ---
-if (-not $useExe) {
-    # Probe well-known v2 install locations first (PATH order is unreliable).
-    $ahkV2Candidates = @(
-        "$env:ProgramFiles\AutoHotkey\v2\AutoHotkey.exe"
-        "${env:ProgramFiles(x86)}\AutoHotkey\v2\AutoHotkey.exe"
-        "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey.exe"
-    )
-    $ahkExe = $null
-    foreach ($cand in $ahkV2Candidates) {
-        if ($cand -and (Test-Path $cand)) {
-            $ahkExe = Get-Item $cand
-            break
-        }
-    }
-    if (-not $ahkExe) {
-        $pathHit = Get-Command "AutoHotkey.exe" -ErrorAction SilentlyContinue
-        if ($pathHit) { $ahkExe = Get-Item $pathHit.Source }
-    }
-
-    if (-not $ahkExe) {
-        Write-Warning ""
-        Write-Warning "No hotkey wiring available. To get Alt+Y working, do one of:" -ForegroundColor Yellow
-        Write-Warning "  1. RECOMMENDED: download snapnote-hotkey.exe from a GitHub Release:" -ForegroundColor Yellow
-        Write-Warning "       $releaseUrl" -ForegroundColor Yellow
-        Write-Warning "     and place it at $binExe. Then re-run this script." -ForegroundColor Yellow
-        Write-Warning "  2. Or: install AutoHotkey v2 from https://www.autohotkey.com/download/" -ForegroundColor Yellow
-        Write-Warning "     and re-run this script." -ForegroundColor Yellow
-        Write-Warning "" -ForegroundColor Yellow
-    } elseif ($ahkExe.FullName -notmatch '\\v2\\') {
-        Write-Warning ""
-        Write-Warning "Found AutoHotkey at $($ahkExe.FullName) but that looks like a v1 install." -ForegroundColor Yellow
-        Write-Warning "snapnote's hotkey.ahk requires v2. Either:" -ForegroundColor Yellow
-        Write-Warning "  1. Install v2 from https://www.autohotkey.com/download/ (choose 'v2.0')" -ForegroundColor Yellow
-        Write-Warning "  2. Or download snapnote-hotkey.exe from $releaseUrl" -ForegroundColor Yellow
-        Write-Warning "     and place it at $binExe." -ForegroundColor Yellow
-        Write-Warning "" -ForegroundColor Yellow
-    } else {
-        if (Test-Path $binScript) {
-            $shell = New-Object -ComObject WScript.Shell
-            $shortcut = $shell.CreateShortcut($ahkShortcut)
-            $shortcut.TargetPath = $ahkExe.FullName
-            $shortcut.Arguments = "`"$binScript`""
-            $shortcut.WorkingDirectory = $binDir
-            $shortcut.Description = "snapnote Alt+Y global hotkey"
-            $shortcut.Save()
-            Write-Host "Installed startup shortcut -> $ahkShortcut" -ForegroundColor Green
-            Write-Host "  Hotkey binary:  $($ahkExe.FullName)" -ForegroundColor DarkGray
-            Write-Host "  Hotkey script:  $binScript"           -ForegroundColor DarkGray
-        } else {
-            Write-Warning "hotkey.ahk not found at $binScript (step 2 should have copied it)"
-        }
-    }
+    Write-Host "Installed startup shortcut -> $hotkeyShortcut" -ForegroundColor Green
+} else {
+    Write-Warning ""
+    Write-Warning "No hotkey wiring available. To get Alt+Y working:" -ForegroundColor Yellow
+    Write-Warning "  Build the .exe from source:" -ForegroundColor Yellow
+    Write-Warning "    powershell -ExecutionPolicy Bypass -File windows\build-hotkey-exe.ps1" -ForegroundColor Yellow
+    Write-Warning "  Then re-run this installer." -ForegroundColor Yellow
+    Write-Warning "  (Requires .NET Framework 4.x, which ships with Windows 10/11.)" -ForegroundColor Yellow
+    Write-Warning "" -ForegroundColor Yellow
 }
 
 Write-Host ""
 Write-Host "=== install complete ===" -ForegroundColor Cyan
 Write-Host "Next steps:"
 Write-Host "  1. Edit $configPath to add your Ollama Cloud API key."
-Write-Host "  2. If the hotkey wiring was skipped (no .exe and no AHK v2), see the"
-Write-Host "     'Windows' section in README.md for how to get snapnote-hotkey.exe"
-Write-Host "     from the GitHub Releases page."
-Write-Host "  3. Press Alt+Y. You should see a brief 'snapnote: capturing…' tooltip near the"
-Write-Host "     cursor confirming the hotkey fired, then the folder picker dialog."
-Write-Host "  4. If nothing happens at all, see the troubleshooting section in"
-Write-Host "     windows/docs/windows-port-notes.md (under 'Hotkey is not firing')."
+Write-Host "  2. If the hotkey wiring was skipped, re-run build-hotkey-exe.ps1 first:"
+Write-Host "       powershell -ExecutionPolicy Bypass -File windows\build-hotkey-exe.ps1"
+Write-Host "  3. Press Alt+Y. You should see a 'snapnote: capturing...' balloon tip"
+Write-Host "     near the system tray confirming the hotkey fired, then the folder picker dialog."
+Write-Host "  4. If nothing happens, check the system tray for the snapnote icon."
 Write-Host ""
 Write-Host "Day-to-day commands:"
 Write-Host "  - View watcher status: Get-ScheduledTask -TaskName SnapnoteWatcher"
 Write-Host "  - Restart watcher:     Restart-ScheduledTask -TaskName SnapnoteWatcher"
 Write-Host "  - Tail watcher log:    Get-EventLog -LogName Application -Source 'PowerShell' -Newest 20"
-Write-Host "  - Test hotkey manually:  $binExe   (or $binScript)"
+Write-Host "  - Test hotkey manually:  $binExe"
 Write-Host "    double-click in Explorer, then press Alt+Y"

@@ -19,7 +19,7 @@ The repository ships two parallel implementations with the same behavior, the sa
                        │                           │
                   Linux path                  Windows path
                        │                           │
-                 Hyprland binding            hotkey.ahk (AHK v2)
+                  Hyprland binding            snapnote-hotkey.exe (C#)
                        │                           │
                        ▼                           ▼
                   snapnote                    snapnote.ps1
@@ -82,9 +82,9 @@ The two paths share everything below the `Alt+Y` keypress: the classifier prompt
 │   ├── system_documentation.md     # Linux-specific doc
 │   └── future_features.md          # 20 prioritized feature ideas
 │
-└── windows/                        # Windows port (PowerShell + AutoHotkey v2)
+└── windows/                        # Windows port (PowerShell + C# hotkey daemon)
     ├── CLAUDE.md                   # Windows-specific CLAUDE.md (Windows-only details)
-    ├── hotkey.ahk                  # AutoHotkey v2 global hotkey
+    ├── snapnote-hotkey.cs          # C# hotkey daemon (compiles to .exe)
     ├── snapnote.ps1                # Windows capture + classify + confirm + write
     ├── snapclassify.ps1            # Windows AI folder classifier
     ├── snapformat.ps1              # Windows AI atomic-note transformer
@@ -102,7 +102,7 @@ The two paths share everything below the `Alt+Y` keypress: the classifier prompt
 When working on platform-specific code, **read the per-platform CLAUDE.md** for the gotchas and conventions that are unique to that platform. The top-level CLAUDE.md only covers the cross-cutting concerns.
 
 - **Linux** — see [docs/system_documentation.md](docs/system_documentation.md) for the implementation deep-dive, and the script headers in `snapnote` / `snapclassify` / `snapformat` / `snapnote-daemon` for the line-by-line details.
-- **Windows** — see [windows/CLAUDE.md](windows/CLAUDE.md) for the per-script notes and Windows-specific gotchas (FileSystemWatcher pitfalls, AHK v2 quirks, Task Scheduler vs NSSM, BurntToast fallback), and [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md) for the design rationale.
+- **Windows** — see [windows/CLAUDE.md](windows/CLAUDE.md) for the per-script notes and Windows-specific gotchas (FileSystemWatcher pitfalls, C# hotkey daemon, Task Scheduler vs NSSM, BurntToast fallback), and [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md) for the design rationale.
 
 ## Scripts (cross-platform summary)
 
@@ -112,13 +112,13 @@ When working on platform-specific code, **read the per-platform CLAUDE.md** for 
 - `snapnote-daemon` — long-running watcher. `inotifywait -m -r -e close_write --include '\.md$'` on the vault directory (recursive so it sees subfolders). For each `.md` whose contents match `status: raw`, shells out to `snapformat`. The `status: raw` guard is the loop-breaker.
 - `snapformat` — AI transformer. POSTs the raw content to the Ollama chat API with the Study-Guide prompt. Expects the model to reply with a JSON object `{title, content}`. Overwrites the same file with new frontmatter (`status: atomic`).
 
-**Windows (PowerShell + AutoHotkey v2):**
+**Windows (PowerShell + C# hotkey daemon):**
 - `snapnote.ps1` — same flow as `snapnote`, but `Get-Clipboard` instead of `wl-paste` and a custom WinForms `Form` instead of `zenity`. Same four-button UX.
 - `snapclassify.ps1` — direct port of `snapclassify`. Reads `[Console]::In.ReadToEnd()`, calls `Invoke-RestMethod`, same closed-list validation.
 - `snapnote-watcher.ps1` — `System.IO.FileSystemWatcher` with `IncludeSubdirectories = $true`, `InternalBufferSize = 65536`, per-path debounce (400ms), `Wait-FileReady` retry, and an `Error` handler that re-scans the vault on buffer overflow. See [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md) for the five defenses.
 - `snapformat.ps1` — direct port of `snapformat`. Same Study-Guide prompt, same key rotation, same JSON-in-JSON unwrap.
-- `hotkey.ahk` — AutoHotkey v2, `#UseHook`, `!y` registered globally. Launches `snapnote.ps1` with `-WindowStyle Hidden`.
-- `install.ps1` — idempotent installer. Copies scripts to `%USERPROFILE%\.local\bin\`, sets up `config.json` from the template, adds the bin dir to user PATH, registers the Task Scheduler task, and creates the `shell:startup` shortcut for `hotkey.ahk`.
+- `snapnote-hotkey.cs` / `snapnote-hotkey.exe` — C# hotkey daemon compiled with the built-in .NET Framework compiler. Uses `RegisterHotKey` via P/Invoke + a `NativeWindow` message pump. Launches `snapnote.ps1` hidden on Alt+Y.
+- `install.ps1` — idempotent installer. Copies scripts and C# source to `%USERPROFILE%\.local\bin\`, sets up `config.json` from the template, adds the bin dir to user PATH, registers the Task Scheduler task, compiles the C# hotkey daemon and creates the `shell:startup` shortcut for `snapnote-hotkey.exe`.
 - `uninstall.ps1` — reverse of `install.ps1`.
 
 ## External wiring (paths the scripts assume)
@@ -166,7 +166,17 @@ ls -la ~/.local/bin/snapnote ~/.local/bin/snapformat ~/.local/bin/snapnote-daemo
        ~/.config/systemd/user/snapnote-formatter.service
 ```
 
-**Windows:** see [windows/CLAUDE.md](windows/CLAUDE.md) for the parallel commands (Task Scheduler, Get-WinEvent, Restart-ScheduledTask, etc.).
+**Windows:**
+```powershell
+# Restart the watcher
+Restart-ScheduledTask -TaskName SnapnoteWatcher
+
+# Check watcher status
+Get-ScheduledTask -TaskName SnapnoteWatcher
+
+# Test the hotkey daemon manually
+%USERPROFILE%\.local\bin\snapnote-hotkey.exe
+```
 
 ## Secrets safety
 

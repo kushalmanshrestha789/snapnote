@@ -5,7 +5,7 @@
 ## Per-platform
 
 - **[system_documentation.md](system_documentation.md)** — Linux / Hyprland implementation deep-dive. Bash scripts, `wl-paste` / `wl-copy`, `inotifywait`, `zenity` four-button dialog, systemd user unit, Obsidian `obsidian://` URI scheme, classification prompt tuning. The wiring itself is created by [`../install.sh`](../install.sh) at the repo root.
-- **[../windows/docs/windows-port-notes.md](../windows/docs/windows-port-notes.md)** — Windows 10/11 implementation deep-dive. PowerShell + AutoHotkey v2, WinForms custom folder picker, `FileSystemWatcher` defenses, Task Scheduler vs NSSM, BurntToast fallback, AHK `#UseHook` rationale. The wiring itself is created by [`../windows/install.ps1`](../windows/install.ps1).
+- **[../windows/docs/windows-port-notes.md](../windows/docs/windows-port-notes.md)** — Windows 10/11 implementation deep-dive. PowerShell + C# hotkey daemon, WinForms custom folder picker, `FileSystemWatcher` defenses, Task Scheduler vs NSSM, BurntToast fallback. The wiring itself is created by [`../windows/install.ps1`](../windows/install.ps1).
 
 ## Cross-platform
 

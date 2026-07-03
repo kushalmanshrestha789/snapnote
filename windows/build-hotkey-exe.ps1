@@ -1,68 +1,45 @@
-# build-hotkey-exe.ps1 — compile windows/hotkey.ahk to a standalone
-# windows/dist/snapnote-hotkey.exe using Ahk2Exe (bundled with AutoHotkey v2).
+# build-hotkey-exe.ps1 — compile windows/snapnote-hotkey.cs to a standalone
+# windows/dist/snapnote-hotkey.exe using the built-in .NET Framework C# compiler.
 #
-# Why this exists : install.ps1 prefers a pre-built .exe over the
-# AHK v2 runtime + .ahk combination. A standalone .exe removes the
-# AutoHotkey v2 install dependency for end users — the .exe runs on
-# any Windows 10/11 box with no prerequisites.
+# Why this exists : install.ps1 prefers a pre-built .exe over compilation
+# at install time. The .exe is a pure .NET Framework 4.x Windows binary with
+# no dependencies (the framework ships with Windows 10/11).
 #
 # What it does :
-#   1. Locates Ahk2Exe.exe from a known v2 install location
+#   1. Locates csc.exe (the C# compiler bundled with .NET Framework)
 #   2. Ensures windows/dist/ exists
-#   3. Runs Ahk2Exe with /in=hotkey.ahk, /out=dist/snapnote-hotkey.exe,
-#      /compress to shrink the binary
+#   3. Compiles snapnote-hotkey.cs with /target:winexe (no console window)
 #   4. Reports the output size and SHA-256
 #
 # Requirements :
-#   - AutoHotkey v2 installed (https://www.autohotkey.com/download/, pick v2.0)
+#   - .NET Framework 4.x (ships with Windows 10/11, no install needed)
 #   - PowerShell 5.1+ (ships with Windows 10/11)
-#   - Run from a regular PowerShell, NOT admin
 #
 # Usage :
 #   cd windows
 #   powershell -ExecutionPolicy Bypass -File build-hotkey-exe.ps1
 #
-# After it runs, commit windows/dist/snapnote-hotkey.exe so other
-# users don't need AHK v2 to install.
+# Output goes to windows/dist/snapnote-hotkey.exe (gitignored).
 
 $ErrorActionPreference = 'Stop'
 
 $projectRoot = $PSScriptRoot
-$srcScript   = Join-Path $projectRoot "hotkey.ahk"
+$srcScript   = Join-Path $projectRoot "snapnote-hotkey.cs"
 $distDir     = Join-Path $projectRoot "dist"
 $outExe      = Join-Path $distDir "snapnote-hotkey.exe"
 
-# Ahk2Exe ships with AHK v2 in the standard install location.
-# Probing well-known paths (registry lookup is slower; the v2 installer
-# writes the path in HKLM, but a file-probe is enough for this one-time
-# check).
-$ahk2exeCandidates = @(
-    "$env:ProgramFiles\AutoHotkey\v2\Compiler\Ahk2Exe.exe"
-    "${env:ProgramFiles(x86)}\AutoHotkey\v2\Compiler\Ahk2Exe.exe"
-    "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\Compiler\Ahk2Exe.exe"
-)
-$ahk2exe = $null
-foreach ($cand in $ahk2exeCandidates) {
-    if ($cand -and (Test-Path $cand)) {
-        $ahk2exe = (Get-Item $cand).FullName
-        break
-    }
-}
-# Fallback: PATH lookup.
-if (-not $ahk2exe) {
-    $pathHit = Get-Command "Ahk2Exe.exe" -ErrorAction SilentlyContinue
-    if ($pathHit) { $ahk2exe = $pathHit.Source }
+# Locate csc.exe — ships with .NET Framework 4.x
+$csc = "$env:windir\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+if (-not (Test-Path $csc)) {
+    $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 }
 
-if (-not $ahk2exe) {
-    Write-Host "ERROR: Ahk2Exe.exe not found." -ForegroundColor Red
+if (-not (Test-Path $csc)) {
+    Write-Host "ERROR: C# compiler (csc.exe) not found." -ForegroundColor Red
     Write-Host ""
-    Write-Host "Ahk2Exe ships with AutoHotkey v2. Install v2 from" -ForegroundColor Yellow
-    Write-Host "  https://www.autohotkey.com/download/" -ForegroundColor Yellow
-    Write-Host "and re-run this script." -ForegroundColor Yellow
-    Write-Host ""
-    Write-Host "If v2 is installed in a non-standard location, add its Compiler\" -ForegroundColor Yellow
-    Write-Host "subdirectory to PATH and re-run." -ForegroundColor Yellow
+    Write-Host "csc.exe ships with .NET Framework 4.x, which is pre-installed" -ForegroundColor Yellow
+    Write-Host "on all Windows 10/11 machines. If it's missing, install the" -ForegroundColor Yellow
+    Write-Host "'.NET Framework 4.x SDK' from Windows Features or Microsoft." -ForegroundColor Yellow
     exit 1
 }
 
@@ -80,25 +57,24 @@ if (-not (Test-Path $distDir)) {
 Write-Host "=== snapnote hotkey build ===" -ForegroundColor Cyan
 Write-Host "Source : $srcScript"
 Write-Host "Output : $outExe"
-Write-Host "Compiler: $ahk2exe"
+Write-Host "Compiler: $csc"
 Write-Host ""
 
-# Build the args. /compress reduces the .exe size by ~50% via UPX.
-$args = @(
-    "/in"  "`"$srcScript`""
-    "/out" "`"$outExe`""
-    "/compress" "2"     # 2 = UPX-compress (best ratio, slightly slower startup)
-)
+Write-Host "Compiling ..." -ForegroundColor Cyan
+& $csc /nologo /target:winexe `
+    /reference:System.Windows.Forms.dll `
+    /reference:System.Drawing.dll `
+    /reference:System.dll `
+    /out:"$outExe" `
+    "$srcScript" 2>&1
 
-Write-Host "Running Ahk2Exe ..." -ForegroundColor Cyan
-$process = Start-Process -FilePath $ahk2exe -ArgumentList $args -NoNewWindow -Wait -PassThru
-if ($process.ExitCode -ne 0) {
-    Write-Host "Ahk2Exe failed with exit code $($process.ExitCode)" -ForegroundColor Red
-    exit $process.ExitCode
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Compilation failed with exit code $LASTEXITCODE" -ForegroundColor Red
+    exit $LASTEXITCODE
 }
 
 if (-not (Test-Path $outExe)) {
-    Write-Host "ERROR: Ahk2Exe reported success but $outExe was not created." -ForegroundColor Red
+    Write-Host "ERROR: Compiler reported success but $outExe was not created." -ForegroundColor Red
     exit 1
 }
 
@@ -112,10 +88,9 @@ Write-Host "Output : $outExe"           -ForegroundColor Green
 Write-Host "Size   : $sizeMB MB ($sizeBytes bytes)" -ForegroundColor Green
 Write-Host "SHA256 : $hash"             -ForegroundColor Green
 Write-Host ""
-Write-Host "Next steps:"
-Write-Host "  1. Test the .exe: double-click $outExe in Explorer."
-Write-Host "     The AHK v2 system-tray icon should appear. Press Alt+Y."
-Write-Host "  2. If the hotkey fires, commit the binary:"
-Write-Host "       git add windows/dist/snapnote-hotkey.exe"
-Write-Host "       git commit -m 'chore(windows): ship pre-built snapnote-hotkey.exe'"
-Write-Host "  3. install.ps1 will now use this .exe on any machine — no AHK v2 install needed."
+Write-Host "Next step:"
+Write-Host "  Re-run install.ps1 to pick up the new .exe and update the shortcut."
+Write-Host "    powershell -ExecutionPolicy Bypass -File windows\install.ps1"
+Write-Host ""
+Write-Host "To build the standalone installer (self-contained setup.exe):"
+Write-Host "    powershell -ExecutionPolicy Bypass -File windows\build-installer.ps1"

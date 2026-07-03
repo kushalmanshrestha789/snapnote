@@ -2,9 +2,14 @@
 
 A companion doc to `README.md` and `CLAUDE.md`. Where the README is "how to use it" and CLAUDE.md is "how to work on it", this is "what's different from the Linux version and why".
 
-## Why PowerShell + AutoHotkey, not just PowerShell
+## Why a C# hotkey daemon (not PowerShell, not AutoHotkey)
 
-PowerShell alone can register a hotkey via the `RegisterHotKey` Win32 API + a hidden WinForms message loop, but it's ugly to write and easy to get wrong (modifier-key edge cases, message-pump blocking, hotkey contention with other apps). AutoHotkey v2 has had 20+ years to get the hotkey plumbing right. Using AHK v2 for *just the hotkey* and PowerShell for *everything else* is the cleanest split: the PowerShell scripts are testable in isolation, and the hotkey is one tiny `.ahk` file you can read in 30 seconds.
+The hotkey daemon (`snapnote-hotkey.cs` / `snapnote-hotkey.exe`) is a tiny C# program compiled with the built-in .NET Framework C# compiler (`csc.exe` — ships with all Windows 10/11 machines). It uses `RegisterHotKey` (Win32 API via P/Invoke) with a `NativeWindow` message pump to listen for Alt+Y.
+
+Why C# over the alternatives:
+- **PowerShell alone** can register a hotkey via `RegisterHotKey` + a hidden WinForms loop, but the code is fragile and hard to debug.
+- **AutoHotkey** requires a separate install, v1/v2 detection, and an extra runtime.
+- **C#** compiles to a 6 KB native .exe with zero external dependencies (the .NET Framework is pre-installed). The source is a single readable file with no DSL or macro magic.
 
 ## Why Task Scheduler, not NSSM
 
@@ -65,7 +70,7 @@ The Linux version reads from `~/.config/snapnote/config.json`. The Windows versi
 
 | Feature | Linux | Windows |
 |---|---|---|
-| Alt+Y global hotkey | Hyprland | AutoHotkey v2 |
+| Alt+Y global hotkey | Hyprland | `snapnote-hotkey.exe` (C#) |
 | Clipboard capture | `wl-paste` | `Get-Clipboard` |
 | AI folder classifier | `snapclassify` (bash) | `snapclassify.ps1` |
 | WinForms-style folder picker | `zenity --question --list --entry` | Custom `System.Windows.Forms.Form` |
@@ -84,133 +89,96 @@ The two repos are feature-parity complete. Future features added to either versi
 
 ## Hotkey is not firing — troubleshooting
 
-If pressing **Alt+Y** does nothing, work through this checklist in order. The most common cause is a v1 / v2 mismatch, or the autostart shortcut not being created.
+If pressing **Alt+Y** does nothing, work through this checklist in order.
 
-### 1. Confirm AutoHotkey v2 is installed (not v1)
+### 1. Confirm the hotkey process is running
 
-`hotkey.ahk` starts with `#Requires AutoHotkey v2.0`. A v1 install (`AutoHotkey.exe` somewhere in `C:\Windows\` or `%ProgramFiles%` without a `v2` subfolder) cannot run a v2 script — it will throw a syntax error on the `#Requires` line and exit silently.
+Look in the system tray (near the clock) for the snapnote application icon. If it's there, the hotkey is registered. If not:
 
 ```powershell
-# Where is the .exe that would handle the hotkey?
-Get-Command AutoHotkey.exe | Select-Object -ExpandProperty Source
-# Should be inside a "\v2\" folder, e.g.
-#   C:\Program Files\AutoHotkey\v2\AutoHotkey.exe
-# If you see ...\AutoHotkey\AutoHotkey.exe (no \v2\), that's v1.
+# Check if the process is running
+Get-Process "snapnote-hotkey" -ErrorAction SilentlyContinue
 ```
 
-`install.ps1` v0.2.1+ warns explicitly when it detects a v1 install. Re-run it after installing v2 from <https://www.autohotkey.com/download/> (pick the "v2.0" download).
+If no process is found, the startup shortcut may not have fired at logon. Run the .exe manually from `%USERPROFILE%\.local\bin\snapnote-hotkey.exe` — the system tray icon should appear.
 
 ### 2. Confirm the startup shortcut exists
 
 ```powershell
-# Should print the .lnk's full path and target.
 $shortcut = Join-Path ([Environment]::GetFolderPath("Startup")) "snapnote-hotkey.lnk"
 if (Test-Path $shortcut) {
     $wsh = New-Object -ComObject WScript.Shell
     $lnk = $wsh.CreateShortcut($shortcut)
     "Target:    $($lnk.TargetPath)"
-    "Args:      $($lnk.Arguments)"
     "Workdir:   $($lnk.WorkingDirectory)"
 } else {
     "Shortcut missing — re-run install.ps1"
 }
 ```
 
-The shortcut's `TargetPath` should be `...\AutoHotkey\v2\AutoHotkey.exe` and `Args` should be `"C:\Users\<you>\.local\bin\hotkey.ahk"`.
+The shortcut's `TargetPath` should be `%USERPROFILE%\.local\bin\snapnote-hotkey.exe`.
 
-### 3. Run the hotkey script manually to test
+### 3. Check for hotkey conflicts
 
-Double-click `%USERPROFILE%\.local\bin\hotkey.ahk` in Explorer. AHK v2 should launch silently (it lives in the system tray — look for the green "H" icon). Press **Alt+Y** — you should see a small "snapnote: capturing…" tooltip near the cursor, then either the folder-picker dialog (success) or an error MsgBox (failure, with details).
+Some applications reserve Alt+Y (e.g., some terminals use it for yank). Try a different application with an editable text field (like Notepad) — if the folder picker appears there but not in your terminal, the terminal is eating the keystroke.
 
-If the tooltip appears but no PowerShell process spawns, the issue is in the `Run` line (see step 5). If nothing appears at all, the hotkey isn't being registered — check the system tray for the AHK icon, and confirm no other app has grabbed Alt+Y (e.g., some terminals reserve `Alt+Y` for tab/yank).
+### 4. Confirm the PowerShell script path
 
-### 4. Confirm the AHK process is running at all
-
-Open Task Manager → Details tab. There should be an `AutoHotkey v2.exe` process running as your user. If not, the autostart shortcut isn't firing at logon, or the .exe path in the shortcut is wrong. Re-run `install.ps1`.
-
-### 5. Confirm the PowerShell script path
-
-The hotkey launches `powershell.exe -File "<A_ScriptDir>\snapnote.ps1"`. `A_ScriptDir` is the directory the .ahk file lives in, which should be `%USERPROFILE%\.local\bin\`. To verify:
+The hotkey daemon launches `powershell.exe -File "%USERPROFILE%\.local\bin\snapnote.ps1"`. To verify the script exists:
 
 ```powershell
 Test-Path "$env:USERPROFILE\.local\bin\snapnote.ps1"   # must be True
-Test-Path "$env:USERPROFILE\.local\bin\hotkey.ahk"     # must be True
 ```
 
-If either is False, the `install.ps1` step 2 didn't run cleanly — re-run it.
+If False, re-run `install.ps1`.
 
-### 6. PowerShell execution policy
+### 5. Watch for balloon notifications
 
-The hotkey launches with `-ExecutionPolicy Bypass` explicitly, so the system execution policy is overridden. If you still see a "running scripts is disabled" error, the issue is elsewhere (likely a UAC / non-interactive session split — the hotkey's PowerShell runs non-interactively, the policy bypass should cover it).
+When Alt+Y fires, `snapnote-hotkey.exe` shows a system-tray balloon: "snapnote: capturing..." **If you see the balloon, the hotkey is wired correctly** — the failure is downstream (in the PowerShell script, the API call, or the watcher). If no balloon, the hotkey daemon isn't running or another app has the hotkey.
 
-### 7. The new version (v0.2.1+) prints a tooltip on success
+## Building `snapnote-hotkey.exe`
 
-The rewritten `hotkey.ahk` shows a 1.5-second "snapnote: capturing…" tooltip near the cursor the moment Alt+Y fires. **If you see the tooltip, the hotkey is wired correctly** — the failure is downstream (in the PowerShell script, the API call, or the watcher). If you don't see the tooltip, the hotkey itself isn't firing — go back to step 1.
-
-## Building a standalone `snapnote-hotkey.exe`
-
-The v0.2.2+ installer prefers a pre-built `.exe` over the AHK v2 runtime + `.ahk` combination. The `.exe` is fully self-contained — no AutoHotkey install, no v1/v2 detection, no script-management headaches. **The end user just downloads it from the GitHub Releases page, drops it in `~/.local/bin/`, and Alt+Y works.**
+The hotkey daemon is a C# program compiled with the .NET Framework's built-in `csc.exe` — no runtime dependencies, no separate install steps. The compiler is included with Windows 10/11.
 
 ### How the .exe is produced
 
-`windows/build-hotkey-exe.ps1` calls `Ahk2Exe.exe` (bundled with AutoHotkey v2) with `/in hotkey.ahk /out dist\snapnote-hotkey.exe /compress 2`. The output is a single ~1.5 MB Windows PE binary that contains the AHK runtime + the script. The startup shortcut in step 8 of `install.ps1` runs the `.exe` directly, so the machine needs no AHK install.
+`windows/build-hotkey-exe.ps1` runs `csc.exe` (at `%windir%\Microsoft.NET\Framework\v4.0.30319\csc.exe`) with the C# source at `windows/snapnote-hotkey.cs`, producing a ~6 KB Windows PE binary at `windows/dist/snapnote-hotkey.exe`.
 
-### Build steps (one-time, on any Windows box with AHK v2)
+The `install.ps1` step 8 tries to compile from source if no pre-built .exe is found, using the same built-in compiler.
 
-1. Install AutoHotkey v2 from <https://www.autohotkey.com/download/> (pick the **v2.0** download).
-2. From a regular PowerShell in the `windows/` directory:
-   ```powershell
-   cd C:\path\to\snapnote\windows
-   powershell -ExecutionPolicy Bypass -File build-hotkey-exe.ps1
-   ```
-3. The script reports the output path, size, and SHA-256:
-   ```
-   === build complete ===
-   Output : C:\path\to\snapnote\windows\dist\snapnote-hotkey.exe
-   Size   : 1.42 MB (1492992 bytes)
-   SHA256 : <hash>
-   ```
-4. **Test it:** double-click `dist\snapnote-hotkey.exe` in Explorer. The system-tray AHK icon should appear. Press **Alt+Y** — you should see the "snapnote: capturing…" tooltip near the cursor and the folder picker dialog. If that works, the binary is ready to upload.
+### Build steps
 
-### Distributing via GitHub Releases (NOT the source repo)
-
-The `.exe` is hosted as a **GitHub Release asset**, not committed to the source repo. This keeps the repo lightweight, avoids merge conflicts on binary diffs, and follows the [recommended practice](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) for distributing compiled artifacts.
-
-To upload a new build:
-
-1. Build it (steps above).
-2. Create a new GitHub Release. From PowerShell with the `gh` CLI:
-   ```powershell
-   cd C:\path\to\snapnote
-   git tag v0.2.3
-   git push origin v0.2.3
-   gh release create v0.2.3 `
-       --title "v0.2.3" `
-       --notes-file release-notes.md `
-       windows\dist\snapnote-hotkey.exe
-   ```
-   Or via the GitHub web UI: <https://github.com/kushalmanshrestha789/snapnote/releases/new> → upload `windows\dist\snapnote-hotkey.exe` as a release asset.
-3. End users then download it from <https://github.com/kushalmanshrestha789/snapnote/releases> and place it at `%USERPROFILE%\.local\bin\snapnote-hotkey.exe` before running `install.ps1`.
-
-The download + install is two commands:
 ```powershell
-# Download (replace URL with the actual release asset URL)
-Invoke-WebRequest -Uri "https://github.com/kushalmanshrestha789/snapnote/releases/latest/download/snapnote-hotkey.exe" `
-                  -OutFile "$env:USERPROFILE\.local\bin\snapnote-hotkey.exe"
-
-# Then run the installer as usual
 cd C:\path\to\snapnote\windows
-powershell -ExecutionPolicy Bypass -File install.ps1
+powershell -ExecutionPolicy Bypass -File build-hotkey-exe.ps1
 ```
+
+The script reports the output path, size, and SHA-256. No additional tools or downloads needed — `csc.exe` ships with Windows.
 
 ### When to rebuild
 
-Rebuild the `.exe` whenever `hotkey.ahk` changes — the binary embeds the script source. The build script is idempotent: re-running it overwrites the existing binary.
+Rebuild whenever `snapnote-hotkey.cs` changes. The build script is idempotent: re-running it overwrites the existing binary.
 
-### Why we don't auto-build on install
+## Standalone installer (`snapnote-setup.exe`)
 
-`Ahk2Exe` is a separate download (~3 MB) on top of the AHK v2 install. Auto-building on install would require either shipping `Ahk2Exe.exe` in the repo (bloat), or asking the user to install yet another tool. A release-page download is simpler and standard practice.
+The standalone installer is a C# program (`windows/snapnote-setup.cs`) compiled to a single .exe with all scripts, config template, classifier prompt, and hotkey C# source embedded as resources. End users download and run it — no repo clone, no tools, no admin needed.
 
-## Why we kept the hotkey as a separate `.ahk` file
+### How it's built
 
-PowerShell alone can register a global hotkey via the `RegisterHotKey` Win32 API + a hidden WinForms message loop, but the code is ugly and easy to get wrong. AHK v2 has had 20+ years to get the hotkey plumbing right, and the script is 30 lines instead of 200. The trade is one extra install step (AutoHotkey v2) for a much smaller, more reliable hotkey. **For end users, the pre-built `.exe` removes that extra step entirely** — they get the AHK runtime benefits (small binary, no dependencies, reliable hotkey registration) without the install dance.
+```powershell
+cd C:\path\to\snapnote\windows
+powershell -ExecutionPolicy Bypass -File build-installer.ps1
+```
+
+Output: `windows/dist/snapnote-setup.exe` (~43 KB).
+
+### What it does
+
+1. Creates `%USERPROFILE%\.local\bin\`, `.config\snapnote\`, `Work\personal_notes\snapnotes\`
+2. Extracts all scripts and the classifier prompt to `~/.local/bin/`
+3. Creates `config.json` from the example if not present
+4. Adds `~/.local/bin/` to user PATH
+5. Registers the `SnapnoteWatcher` Task Scheduler task and starts it
+6. Compiles `snapnote-hotkey.exe` from the embedded C# source using `csc.exe`
+7. Creates `shell:startup\snapnote-hotkey.lnk`
+8. Shows a completion dialog

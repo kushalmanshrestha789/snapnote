@@ -1,6 +1,6 @@
 # snapnote
 
-Clipboard → Obsidian "Atomic Note" pipeline, bound to **Alt+Y** on Linux (Hyprland) and Windows (AutoHotkey v2). The same product, the same configuration file format, the same frontmatter contract — two platform implementations.
+Clipboard → Obsidian "Atomic Note" pipeline, bound to **Alt+Y** on Linux (Hyprland) and Windows (C# hotkey daemon). The same product, the same configuration file format, the same frontmatter contract — two platform implementations.
 
 ## Install
 
@@ -18,16 +18,12 @@ To uninstall: `./uninstall.sh` (leaves your config and notes in place).
 
 ### Windows (10 / 11)
 
-**1. Get the pre-built `snapnote-hotkey.exe` from a GitHub Release** (recommended — no AutoHotkey install required):
+**Quickest: run the standalone installer (no repo, no tools, no admin):**
 
-1. Visit the [Releases page](https://github.com/kushalmanshrestha789/snapnote/releases) and download `snapnote-hotkey.exe` from the latest release.
-2. Place it at `%USERPROFILE%\.local\bin\snapnote-hotkey.exe`:
-   ```powershell
-   # From the folder you downloaded to:
-   Move-Item .\snapnote-hotkey.exe $env:USERPROFILE\.local\bin\snapnote-hotkey.exe
-   ```
+1. Download `snapnote-setup.exe` from the [Releases page](https://github.com/kushalmanshrestha789/snapnote/releases).
+2. Double-click it — graphical installer, everything auto-configured.
 
-**2. Clone and run the installer:**
+**Manual install (from source):**
 
 ```powershell
 git clone https://github.com/kushalmanshrestha789/snapnote.git C:\projects\snapnote
@@ -35,11 +31,9 @@ cd C:\projects\snapnote\windows
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer copies scripts to `%USERPROFILE%\.local\bin\`, registers a Task Scheduler task, and creates a `shell:startup` shortcut that runs the pre-built `snapnote-hotkey.exe` — none of that needs admin.
+The installer copies scripts to `%USERPROFILE%\.local\bin\`, compiles the hotkey daemon from C# source (using the built-in .NET Framework compiler), registers a Task Scheduler task, and creates a `shell:startup` shortcut that runs `snapnote-hotkey.exe` — all with zero external dependencies.
 
-**Alternative to step 1:** if you'd rather not download a binary, [install AutoHotkey v2](https://www.autohotkey.com/download/) (pick the **v2.0** download) and re-run `install.ps1`. The installer will fall back to running `hotkey.ahk` via the AHK v2 runtime. The pre-built `.exe` is still the recommended path because it removes the AHK dependency.
-
-When you press **Alt+Y**, a brief "snapnote: capturing…" tooltip near the cursor confirms the hotkey fired, then the folder picker dialog appears. If nothing happens at all, see the "Hotkey is not firing" troubleshooting section in [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md).
+When you press **Alt+Y**, a "snapnote: capturing…" balloon notification near the system tray confirms the hotkey fired, then the folder picker dialog appears. If nothing happens at all, see the "Hotkey is not firing" troubleshooting section in [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md).
 
 To uninstall: `powershell -ExecutionPolicy Bypass -File uninstall.ps1` (leaves your config and notes in place).
 
@@ -50,7 +44,7 @@ Alt+Y
   │
   ▼
   hotkey      ── Linux: Hyprland binding       ──▶  snapnote
-              ── Windows: AutoHotkey v2 .ahk    ──▶  snapnote.ps1
+               ── Windows: snapnote-hotkey.exe   ──▶  snapnote.ps1
   │
   │   capture (wl-paste / Get-Clipboard)
   │   AI folder classifier (snapclassify[.ps1])
@@ -84,10 +78,10 @@ This repository ships two parallel implementations. Pick your platform, follow i
 ### Windows (10 / 11)
 
 - **Install:** `install.ps1` from `windows/` — one-shot installer (see [Install](#install) above).
-- **Install guide:** [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md) — PowerShell scripts, AutoHotkey v2 hotkey, Task Scheduler, WinForms folder picker.
+- **Install guide:** [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md) — PowerShell scripts, C# hotkey daemon, Task Scheduler, WinForms folder picker.
 - **Status:** complete port. Feature-parity with Linux (see [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md) for the full feature-by-feature mapping).
-- **Scripts:** `windows/snapnote.ps1`, `windows/snapclassify.ps1`, `windows/snapformat.ps1`, `windows/snapnote-watcher.ps1`, `windows/hotkey.ahk`, `windows/install.ps1`, `windows/uninstall.ps1`.
-- **Hotkey wiring:** `install.ps1` registers an autostart shortcut for `hotkey.ahk` in `shell:startup`.
+- **Scripts:** `windows/snapnote.ps1`, `windows/snapclassify.ps1`, `windows/snapformat.ps1`, `windows/snapnote-watcher.ps1`, `windows/snapnote-hotkey.cs`, `windows/install.ps1`, `windows/uninstall.ps1`.
+- **Hotkey wiring:** `install.ps1` compiles the C# hotkey daemon and creates a `shell:startup` shortcut for `snapnote-hotkey.exe`.
 
 ## Shared contracts
 
@@ -112,7 +106,7 @@ These three things are the same on Linux and Windows. They are what let a user k
 | Classifier | `snapclassify` | `snapclassify.ps1` |
 | Formatter | `snapformat` | `snapformat.ps1` |
 | Watcher | `snapnote-daemon` (systemd --user) | `snapnote-watcher.ps1` (Task Scheduler `SnapnoteWatcher`) |
-| Hotkey | Hyprland binding | `hotkey.ahk` (AutoHotkey v2) |
+| Hotkey | Hyprland binding | `snapnote-hotkey.exe` (C#) |
 | Folder picker | `zenity` | WinForms `Form` |
 | Real config | `~/.config/snapnote/config.json` | `%USERPROFILE%\.config\snapnote\config.json` |
 | Output vault | `~/Work/personal_notes/snapnotes/` | `%USERPROFILE%\Work\personal_notes\snapnotes\` |
@@ -122,7 +116,7 @@ These three things are the same on Linux and Windows. They are what let a user k
 
 **Linux:** `wl-clipboard` (`wl-paste`), `inotify-tools` (`inotifywait`), `jq`, `curl`, `libnotify` (`notify-send`), `zenity`, `xdg-open`. An Ollama Cloud API key (or swap the URL/model in `config.json` for another OpenAI-compatible endpoint).
 
-**Windows:** PowerShell 5.1+ (ships with Windows 10/11), AutoHotkey v2 (from <https://www.autohotkey.com/download/>), optionally the `BurntToast` module for nicer toast notifications (`Install-Module -Name BurntToast -Scope CurrentUser`). An Ollama Cloud API key.
+**Windows:** PowerShell 5.1+ (ships with Windows 10/11), .NET Framework 4.x (ships with Windows 10/11). No other dependencies — the hotkey daemon is compiled from C# source using the built-in compiler. Optionally the `BurntToast` module for nicer toast notifications (`Install-Module -Name BurntToast -Scope CurrentUser`). An Ollama Cloud API key.
 
 ## Maintenance
 
