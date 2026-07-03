@@ -147,6 +147,47 @@ The hotkey launches with `-ExecutionPolicy Bypass` explicitly, so the system exe
 
 The rewritten `hotkey.ahk` shows a 1.5-second "snapnote: capturing…" tooltip near the cursor the moment Alt+Y fires. **If you see the tooltip, the hotkey is wired correctly** — the failure is downstream (in the PowerShell script, the API call, or the watcher). If you don't see the tooltip, the hotkey itself isn't firing — go back to step 1.
 
+## Building a standalone `snapnote-hotkey.exe`
+
+The v0.2.2+ installer prefers a pre-built `.exe` over the AHK v2 runtime + `.ahk` combination. The `.exe` is fully self-contained — no AutoHotkey install, no v1/v2 detection, no script-management headaches. **The end user just runs `install.ps1` and Alt+Y works.**
+
+### How the .exe is produced
+
+`windows/build-hotkey-exe.ps1` calls `Ahk2Exe.exe` (bundled with AutoHotkey v2) with `/in hotkey.ahk /out dist\snapnote-hotkey.exe /compress 2`. The output is a single ~1.5 MB Windows PE binary that contains the AHK runtime + the script. The startup shortcut in step 8 of `install.ps1` runs the `.exe` directly, so the machine needs no AHK install.
+
+### Build steps (one-time, on any Windows box with AHK v2)
+
+1. Install AutoHotkey v2 from <https://www.autohotkey.com/download/> (pick the **v2.0** download).
+2. From a regular PowerShell in the `windows/` directory:
+   ```powershell
+   cd C:\path\to\snapnote\windows
+   powershell -ExecutionPolicy Bypass -File build-hotkey-exe.ps1
+   ```
+3. The script reports the output path, size, and SHA-256:
+   ```
+   === build complete ===
+   Output : C:\path\to\snapnote\windows\dist\snapnote-hotkey.exe
+   Size   : 1.42 MB (1492992 bytes)
+   SHA256 : <hash>
+   ```
+4. **Test it:** double-click `dist\snapnote-hotkey.exe` in Explorer. The system-tray AHK icon should appear. Press **Alt+Y** — you should see the "snapnote: capturing…" tooltip near the cursor and the folder picker dialog. If that works, commit the binary:
+   ```powershell
+   git add windows/dist/snapnote-hotkey.exe
+   git commit -m "chore(windows): ship pre-built snapnote-hotkey.exe"
+   ```
+
+### Distributing
+
+Once committed, every user who runs `git clone` + `install.ps1` gets the pre-built `.exe` automatically. They never need to install AutoHotkey v2, and there's no v1/v2 detection to fail.
+
+### When to rebuild
+
+Rebuild the `.exe` whenever `hotkey.ahk` changes — the binary embeds the script source. The build script is idempotent: re-running it overwrites the existing binary.
+
+### Why we don't auto-build on install
+
+`Ahk2Exe` is a separate download (~3 MB) on top of the AHK v2 install. Auto-building on install would require either shipping `Ahk2Exe.exe` in the repo (bloat), or asking the user to install yet another tool. Committing the compiled output once and reusing it is simpler.
+
 ## Why we kept the hotkey as a separate `.ahk` file
 
-PowerShell alone can register a global hotkey via the `RegisterHotKey` Win32 API + a hidden WinForms message loop, but the code is ugly and easy to get wrong. AHK v2 has had 20+ years to get the hotkey plumbing right, and the script is 30 lines instead of 200. The trade is one extra install step (AutoHotkey v2) for a much smaller, more reliable hotkey.
+PowerShell alone can register a global hotkey via the `RegisterHotKey` Win32 API + a hidden WinForms message loop, but the code is ugly and easy to get wrong. AHK v2 has had 20+ years to get the hotkey plumbing right, and the script is 30 lines instead of 200. The trade is one extra install step (AutoHotkey v2) for a much smaller, more reliable hotkey. **For end users, the pre-built `.exe` removes that extra step entirely** — they get the AHK runtime benefits (small binary, no dependencies, reliable hotkey registration) without the install dance.

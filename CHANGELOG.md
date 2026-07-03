@@ -5,6 +5,48 @@ All notable changes to snapnote are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] — 2026-07-03
+
+Ship a pre-built standalone `snapnote-hotkey.exe` so end users never need
+to install AutoHotkey v2. The previous v0.2.1 release required AHK v2 as a
+runtime dependency; v0.2.2 makes it optional — `install.ps1` prefers the
+committed `.exe` and only falls back to the AHK v2 runtime when the `.exe`
+is absent.
+
+### Added
+- `windows/build-hotkey-exe.ps1` — one-time build script. Locates
+  `Ahk2Exe.exe` (bundled with AutoHotkey v2), compiles `hotkey.ahk` to
+  `windows/dist/snapnote-hotkey.exe` with `/compress 2` (UPX), and
+  reports the output size and SHA-256. Idempotent — re-running rebuilds.
+- `windows/dist/snapnote-hotkey.exe` — the pre-built binary. **Not in
+  this commit** — must be built on a Windows dev box with AHK v2
+  installed (one command: `powershell -ExecutionPolicy Bypass -File
+  build-hotkey-exe.ps1`) and committed separately as a binary follow-up
+  commit. Once present, install.ps1 picks it up automatically.
+
+### Changed
+- `windows/install.ps1` step 8 rewritten with three explicit states:
+  - **State A (preferred):** `windows/dist/snapnote-hotkey.exe` present
+    → copy to `~/.local/bin/`, shortcut points at the `.exe` directly.
+    No AHK v2 install needed on the target machine.
+  - **State B (fallback):** no `.exe` but AHK v2 runtime present →
+    use the AHK v2 binary + `hotkey.ahk`, as in v0.2.1.
+  - **State C (clear error):** neither present → print a yellow
+    warning with two paths to recovery (get the `.exe` from the repo
+    or install AHK v2). No more silent "install complete" with no
+    hotkey wired up.
+- `.gitignore` updated: `windows/dist/*` ignored **except**
+  `windows/dist/snapnote-hotkey.exe`, which is tracked. This keeps
+  future Ahk2Exe intermediates (custom `.bin`, `.ico`) out of the
+  repo while still shipping the final binary.
+- `windows/uninstall.ps1` now removes `snapnote-hotkey.exe` from
+  `~/.local/bin/` along with the four `.ps1` scripts and `hotkey.ahk`.
+- `windows/docs/windows-port-notes.md` gets a new "Building a
+  standalone `snapnote-hotkey.exe`" section covering the build steps,
+  the size/SHA-256 verification, the commit step, and when to rebuild.
+- `README.md` Windows install block now mentions the `.exe` path and
+  what happens if neither the `.exe` nor AHK v2 is present.
+
 ## [0.2.1] — 2026-07-03
 
 Fixes the Windows Alt+Y hotkey. The previous `hotkey.ahk` had three problems

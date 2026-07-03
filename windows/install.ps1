@@ -86,65 +86,91 @@ if ($existing) {
 # 7. Start the task now (so the user doesn't have to log out/in to see it work)
 Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
 
-# 8. AutoHotkey + shell:startup shortcut
+# 8. Global hotkey wiring
 #
-# Strategy: install.ps1 copies hotkey.ahk into %USERPROFILE%\.local\bin\
-# (in step 2 above), alongside snapnote.ps1. The hotkey script then uses
-# A_ScriptDir to find its sibling. The startup shortcut points at the
-# *copied* hotkey.ahk, not the repo's, so the wiring survives a repo move.
+# Three acceptable wiring states, in priority order:
+#   A. Pre-built .exe present  -> use it, no AHK runtime needed
+#   B. AHK v2 runtime present  -> use it + hotkey.ahk
+#   C. Neither present         -> print a clear error and stop
 #
-# AHK v1 vs v2 detection : hotkey.ahk has `#Requires AutoHotkey v2.0`.
-# A v1 install (legacy "AutoHotkey.exe" in the system path) cannot run a
-# v2 script — it will throw a syntax error on the `#Requires` line. So
-# we check the install location, not just the exe name.
+# State A is the recommended path for end users. To produce the .exe, run
+# windows/build-hotkey-exe.ps1 once on a dev box that has AHK v2 installed,
+# then commit windows/dist/snapnote-hotkey.exe to the repo. install.ps1 on
+# every other machine then runs the .exe with no AHK install dependency.
 
 $ahkShortcut = Join-Path $startupDir "snapnote-hotkey.lnk"
-$ahkScript   = Join-Path $binDir "hotkey.ahk"   # the copy, not the repo
+$distExe     = Join-Path (Join-Path $projectRoot "dist") "snapnote-hotkey.exe"
+$binExe      = Join-Path $binDir "snapnote-hotkey.exe"
+$binScript   = Join-Path $binDir "hotkey.ahk"
 
-# Probe well-known v2 install locations first (PATH order is unreliable).
-$ahkV2Candidates = @(
-    "$env:ProgramFiles\AutoHotkey\v2\AutoHotkey.exe"
-    "${env:ProgramFiles(x86)}\AutoHotkey\v2\AutoHotkey.exe"
-    "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey.exe"
-)
-$ahkExe = $null
-foreach ($cand in $ahkV2Candidates) {
-    if ($cand -and (Test-Path $cand)) {
-        $ahkExe = Get-Item $cand
-        break
-    }
-}
-# Fallback: PATH lookup. May resolve to a v1 install (warn then).
-if (-not $ahkExe) {
-    $pathHit = Get-Command "AutoHotkey.exe" -ErrorAction SilentlyContinue
-    if ($pathHit) {
-        $ahkExe = Get-Item $pathHit.Source
-    }
+# --- State A: pre-built .exe ---
+$useExe = $false
+if (Test-Path $distExe) {
+    # Copy the .exe to ~/.local/bin so the shortcut doesn't depend on
+    # the repo location (same rationale as the .ahk copy in step 2).
+    Copy-Item -Path $distExe -Destination $binExe -Force
+    Write-Host "Installed snapnote-hotkey.exe -> $binExe (pre-built, no AHK v2 needed)" -ForegroundColor Green
+
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($ahkShortcut)
+    $shortcut.TargetPath = $binExe
+    $shortcut.Arguments = ""
+    $shortcut.WorkingDirectory = $binDir
+    $shortcut.Description = "snapnote Alt+Y global hotkey"
+    $shortcut.Save()
+    Write-Host "Installed startup shortcut -> $ahkShortcut" -ForegroundColor Green
+    $useExe = $true
 }
 
-if (-not $ahkExe) {
-    Write-Warning "AutoHotkey v2 is not installed."
-    Write-Warning "Download from: https://www.autohotkey.com/download/"
-    Write-Warning "After install, re-run this script to register the hotkey."
-} elseif ($ahkExe.FullName -notmatch '\\v2\\') {
-    Write-Warning "Found AutoHotkey at $($ahkExe.FullName)"
-    Write-Warning "That looks like a v1 install. snapnote's hotkey.ahk requires v2."
-    Write-Warning "Install v2 from https://www.autohotkey.com/download/ (choose 'v2.0')."
-    Write-Warning "Then re-run this script to register the hotkey."
-} else {
-    if (Test-Path $ahkScript) {
-        $shell = New-Object -ComObject WScript.Shell
-        $shortcut = $shell.CreateShortcut($ahkShortcut)
-        $shortcut.TargetPath = $ahkExe.FullName
-        $shortcut.Arguments = "`"$ahkScript`""
-        $shortcut.WorkingDirectory = $binDir
-        $shortcut.Description = "snapnote Alt+Y global hotkey"
-        $shortcut.Save()
-        Write-Host "Installed startup shortcut -> $ahkShortcut" -ForegroundColor Green
-        Write-Host "  Hotkey binary:  $($ahkExe.FullName)" -ForegroundColor DarkGray
-        Write-Host "  Hotkey script:  $ahkScript"           -ForegroundColor DarkGray
+# --- State B: AHK v2 runtime + .ahk ---
+if (-not $useExe) {
+    # Probe well-known v2 install locations first (PATH order is unreliable).
+    $ahkV2Candidates = @(
+        "$env:ProgramFiles\AutoHotkey\v2\AutoHotkey.exe"
+        "${env:ProgramFiles(x86)}\AutoHotkey\v2\AutoHotkey.exe"
+        "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey.exe"
+    )
+    $ahkExe = $null
+    foreach ($cand in $ahkV2Candidates) {
+        if ($cand -and (Test-Path $cand)) {
+            $ahkExe = Get-Item $cand
+            break
+        }
+    }
+    if (-not $ahkExe) {
+        $pathHit = Get-Command "AutoHotkey.exe" -ErrorAction SilentlyContinue
+        if ($pathHit) { $ahkExe = Get-Item $pathHit.Source }
+    }
+
+    if (-not $ahkExe) {
+        Write-Warning ""
+        Write-Warning "Neither windows/dist/snapnote-hotkey.exe nor AutoHotkey v2 was found." -ForegroundColor Yellow
+        Write-Warning "To get the Alt+Y hotkey working, do one of:" -ForegroundColor Yellow
+        Write-Warning "  1. Get windows/dist/snapnote-hotkey.exe from the snapnote repo and place it in $projectRoot\dist\" -ForegroundColor Yellow
+        Write-Warning "     (or download a release that includes it). Re-run this script." -ForegroundColor Yellow
+        Write-Warning "  2. Install AutoHotkey v2 from https://www.autohotkey.com/download/ and re-run this script." -ForegroundColor Yellow
+        Write-Warning "" -ForegroundColor Yellow
+    } elseif ($ahkExe.FullName -notmatch '\\v2\\') {
+        Write-Warning ""
+        Write-Warning "Found AutoHotkey at $($ahkExe.FullName) but that looks like a v1 install." -ForegroundColor Yellow
+        Write-Warning "snapnote's hotkey.ahk requires v2. Install v2 from https://www.autohotkey.com/download/" -ForegroundColor Yellow
+        Write-Warning "(choose 'v2.0') and re-run this script. Or get windows/dist/snapnote-hotkey.exe instead." -ForegroundColor Yellow
+        Write-Warning "" -ForegroundColor Yellow
     } else {
-        Write-Warning "hotkey.ahk not found at $ahkScript (step 2 should have copied it)"
+        if (Test-Path $binScript) {
+            $shell = New-Object -ComObject WScript.Shell
+            $shortcut = $shell.CreateShortcut($ahkShortcut)
+            $shortcut.TargetPath = $ahkExe.FullName
+            $shortcut.Arguments = "`"$binScript`""
+            $shortcut.WorkingDirectory = $binDir
+            $shortcut.Description = "snapnote Alt+Y global hotkey"
+            $shortcut.Save()
+            Write-Host "Installed startup shortcut -> $ahkShortcut" -ForegroundColor Green
+            Write-Host "  Hotkey binary:  $($ahkExe.FullName)" -ForegroundColor DarkGray
+            Write-Host "  Hotkey script:  $binScript"           -ForegroundColor DarkGray
+        } else {
+            Write-Warning "hotkey.ahk not found at $binScript (step 2 should have copied it)"
+        }
     }
 }
 
@@ -163,4 +189,5 @@ Write-Host "Day-to-day commands:"
 Write-Host "  - View watcher status: Get-ScheduledTask -TaskName SnapnoteWatcher"
 Write-Host "  - Restart watcher:     Restart-ScheduledTask -TaskName SnapnoteWatcher"
 Write-Host "  - Tail watcher log:    Get-EventLog -LogName Application -Source 'PowerShell' -Newest 20"
-Write-Host "  - Test hotkey manually:  $ahkScript   (double-click in Explorer, then press Alt+Y)"
+Write-Host "  - Test hotkey manually:  $binExe   (or $binScript)"
+Write-Host "    double-click in Explorer, then press Alt+Y"

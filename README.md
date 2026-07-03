@@ -24,7 +24,7 @@ cd C:\projects\snapnote\windows
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-Requires [AutoHotkey v2](https://www.autohotkey.com/download/) — pick the **v2.0** download, not the legacy v1. The installer detects both versions and will warn if it finds v1 (which cannot run v2 scripts). It also copies `hotkey.ahk` into `%USERPROFILE%\.local\bin\` and points the `shell:startup` shortcut at the copy, so the wiring is independent of where you cloned the repo.
+AutoHotkey v2 is **optional** if the repo ships a pre-built `windows/dist/snapnote-hotkey.exe` (the v0.2.2+ installer prefers the `.exe` and falls back to AHK v2 only if it's missing). The installer copies scripts to `%USERPROFILE%\.local\bin\`, registers a Task Scheduler task, and creates a `shell:startup` shortcut for the hotkey — none of that needs admin.
 
 When you press **Alt+Y**, a brief "snapnote: capturing…" tooltip near the cursor confirms the hotkey fired, then the folder picker dialog appears. If nothing happens at all, see the "Hotkey is not firing" troubleshooting section in [windows/docs/windows-port-notes.md](windows/docs/windows-port-notes.md).
 
