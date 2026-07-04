@@ -11,9 +11,9 @@ Reply with a JSON object in this exact shape and nothing else:
 
 Where <name> is either:
 - one of the folder names from the list, copied EXACTLY (case-sensitive, no quotes, no commentary), or
-- the string "root" if the note does not match any of the listed topics.
+- the string "Vault Root" if the note does not match any of the listed topics (this means save at vault root, no subfolder).
 
 Hard rules:
 - Do not invent new folder names.
 - Do not add explanations, prose, markdown, or code fences.
-- If unsure, return "root".
+- If unsure, return "Vault Root".

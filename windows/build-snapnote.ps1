@@ -38,6 +38,7 @@ Write-Host ""
     /reference:System.Drawing.dll `
     /reference:System.dll `
     /reference:System.Web.Extensions.dll `
+    /reference:Microsoft.VisualBasic.dll `
     /out:"$outExe" "$srcScript" 2>&1
 
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
