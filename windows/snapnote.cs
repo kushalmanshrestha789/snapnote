@@ -21,6 +21,92 @@ static class NativeMethods
     internal static extern int SetWindowTheme(IntPtr hWnd, string subApp, string subIdList);
 }
 
+// ================================================================
+// SHARED THEME — single source of truth for colors used across
+// SnapnoteForm, SettingsForm, FolderPickerDialog, and custom controls.
+// ================================================================
+internal static class Theme
+{
+    public static readonly Color Bg          = Color.FromArgb(30, 30, 46);
+    public static readonly Color Surface     = Color.FromArgb(42, 42, 62);
+    public static readonly Color Border      = Color.FromArgb(58, 58, 78);
+    public static readonly Color Accent      = Color.FromArgb(99, 102, 241);
+    public static readonly Color AccentHover = Color.FromArgb(129, 132, 255);
+    public static readonly Color Text        = Color.FromArgb(224, 224, 224);
+    public static readonly Color TextDim     = Color.FromArgb(144, 144, 160);
+    public static readonly Color Card        = Color.FromArgb(50, 50, 72);
+    public static readonly Color TitleBar    = Color.FromArgb(24, 24, 38);
+    public static readonly Color LogBg       = Color.FromArgb(18, 18, 30);
+    public static readonly Color ComboBg     = Color.FromArgb(35, 35, 55);
+    public static readonly Color RecentBg    = Color.FromArgb(38, 38, 58);
+    public static readonly Color ButtonHover = Color.FromArgb(60, 60, 85);
+    public static readonly Color CloseHover  = Color.FromArgb(196, 43, 56);
+
+    // Log accent colors
+    public static readonly Color LogError   = Color.FromArgb(255, 80, 80);
+    public static readonly Color LogOk      = Color.FromArgb(80, 255, 80);
+    public static readonly Color LogWarn    = Color.FromArgb(255, 255, 100);
+    public static readonly Color LogInfo    = Color.FromArgb(100, 200, 255);
+
+    // Folder label accents
+    public static readonly Color FolderRoot = Color.FromArgb(120, 120, 120);
+    public static readonly Color FolderHit  = Color.FromArgb(0, 140, 0);
+}
+
+// ================================================================
+// LAYOUT CONSTANTS — replace scattered magic numbers
+// ================================================================
+internal static class Sizing
+{
+    // Window chrome
+    public const int BorderWidth      = 4;
+    public const int TitleBarHeight   = 36;
+    public const int PickerTitleH     = 34;
+    public const int TitleBtnSize     = 46;
+
+    // Splitter
+    public const int SplitPanel1Min   = 150;
+    public const int SplitPanel2Min   = 300;
+    public const int SplitDefaultDist = 270;
+
+    // Padding / spacing
+    public const int PadSection       = 14;
+    public const int PadDefault       = 16;
+    public const int PadTight         = 8;
+    public const int PadMicro         = 4;
+    public const int PadInner         = 2;
+
+    // Heights
+    public const int HSectionLabel    = 22;
+    public const int HCombo           = 32;
+    public const int HComboCompact    = 28;
+    public const int HBtn             = 28;
+    public const int HBtnPrimary      = 48;
+    public const int HStats           = 26;
+    public const int HTab             = 34;
+    public const int HTabBar          = 34;
+    public const int HRecent          = 70;
+    public const int HActivityHdr     = 20;
+    public const int HActivityClear   = 18;
+
+    // Widths
+    public const int WBtnOpen         = 100;
+    public const int WBtnRefresh      = 80;
+    public const int WBtnSettings     = 80;
+    public const int WBtnNewFolder    = 32;
+    public const int WTab             = 100;
+    public const int WBtnClear        = 40;
+
+    // Truncation / limits
+    public const int ClipPreviewMax   = 2000;
+    public const int PickerPreviewMax = 1000;
+    public const int SuggestionMax    = 3000;
+    public const int TitleGenMax      = 4000;
+    public const int TitleMax         = 40;
+    public const int ActivityLogMax   = 200;
+    public const int RecentMax        = 20;
+}
+
 static class SnapnoteApp
 {
     [STAThread]
@@ -63,8 +149,10 @@ class SnapnoteForm : Form
     private const int WM_SYSCOMMAND = 0x0112;
     private const int SC_MAXIMIZE = 0xF030;
     private const int WM_GETMINMAXINFO = 0x0024;
-    private const int BORDER_WIDTH = 4;
-    private const int TITLE_BAR_HEIGHT = 36;
+
+    // Convenience aliases to the shared layout / theme constants
+    private const int BORDER_WIDTH = Sizing.BorderWidth;
+    private const int TITLE_BAR_HEIGHT = Sizing.TitleBarHeight;
 
     // ================================================================
     // PATHS
@@ -83,18 +171,6 @@ class SnapnoteForm : Form
     internal string VaultPath { get { return _vaultPath; } }
 
     // ================================================================
-    // THEME COLORS
-    // ================================================================
-    private static readonly Color ClrBg = Color.FromArgb(30, 30, 46);
-    private static readonly Color ClrSurface = Color.FromArgb(42, 42, 62);
-    private static readonly Color ClrBorder = Color.FromArgb(58, 58, 78);
-    private static readonly Color ClrAccent = Color.FromArgb(99, 102, 241);
-    private static readonly Color ClrAccentHover = Color.FromArgb(129, 132, 255);
-    private static readonly Color ClrText = Color.FromArgb(224, 224, 224);
-    private static readonly Color ClrTextDim = Color.FromArgb(144, 144, 160);
-    private static readonly Color ClrCard = Color.FromArgb(50, 50, 72);
-
-    // ================================================================
     // GUI CONTROLS
     // ================================================================
     private NotifyIcon _tray;
@@ -105,6 +181,11 @@ class SnapnoteForm : Form
     private Rectangle _titleBarRect;
     private Rectangle _closeBtnRect, _maxBtnRect, _minBtnRect;
     private bool _closeHover, _maxHover, _minHover;
+
+    // The single source of truth for the active destination folder. All
+    // sidebar/combo/log updates should go through SetCurrentFolder().
+    private string _currentFolder = "Vault Root";
+    internal const string RootFolderName = "Vault Root";
 
     // Left panel
     private AccentButton _captureBtn;
@@ -139,7 +220,7 @@ class SnapnoteForm : Form
         ShowInTaskbar = false;
         Font = new Font("Segoe UI", 10);
         FormBorderStyle = FormBorderStyle.None;
-        BackColor = ClrBg;
+        BackColor = Theme.Bg;
         KeyPreview = true;
         KeyDown += OnKeyDown;
         FormClosing += (s, e) => { if (e.CloseReason == CloseReason.UserClosing) { Hide(); e.Cancel = true; } };
@@ -152,9 +233,9 @@ class SnapnoteForm : Form
         {
             using (var g = Graphics.FromImage(bmp))
             {
-                g.Clear(Color.FromArgb(99, 102, 241));
+                g.Clear(Theme.Accent);
                 g.FillRectangle(Brushes.White, 2, 2, 12, 12);
-                using (var pen = new Pen(Color.FromArgb(99, 102, 241), 2))
+                using (var pen = new Pen(Theme.Accent, 2))
                 {
                     g.DrawLine(pen, 4, 8, 7, 11);
                     g.DrawLine(pen, 7, 11, 12, 5);
@@ -284,16 +365,16 @@ class SnapnoteForm : Form
         _titleBarRect = new Rectangle(0, 0, Width, TITLE_BAR_HEIGHT);
 
         // Background
-        using (var bg = new SolidBrush(Color.FromArgb(24, 24, 38)))
+        using (var bg = new SolidBrush(Theme.TitleBar))
             g.FillRectangle(bg, _titleBarRect);
 
         // Bottom border
-        using (var pen = new Pen(ClrBorder))
+        using (var pen = new Pen(Theme.Border))
             g.DrawLine(pen, 0, TITLE_BAR_HEIGHT - 1, Width, TITLE_BAR_HEIGHT - 1);
 
         // App icon + title
         var titleFont = Font;
-        using (var brush = new SolidBrush(ClrText))
+        using (var brush = new SolidBrush(Theme.Text))
             g.DrawString("\u25a0  snapnote", titleFont, brush, 14, 9);
 
         // Window controls
@@ -306,17 +387,17 @@ class SnapnoteForm : Form
         // Min
         var minClr = _minHover ? Color.FromArgb(50, 50, 70) : Color.Transparent;
         using (var b = new SolidBrush(minClr)) g.FillRectangle(b, _minBtnRect);
-        using (var pen = new Pen(ClrTextDim)) { g.DrawLine(pen, _minBtnRect.X + 16, _minBtnRect.Y + 24, _minBtnRect.X + 30, _minBtnRect.Y + 24); }
+        using (var pen = new Pen(Theme.TextDim)) { g.DrawLine(pen, _minBtnRect.X + 16, _minBtnRect.Y + 24, _minBtnRect.X + 30, _minBtnRect.Y + 24); }
 
         // Max
         var maxClr = _maxHover ? Color.FromArgb(50, 50, 70) : Color.Transparent;
         using (var b = new SolidBrush(maxClr)) g.FillRectangle(b, _maxBtnRect);
-        g.DrawRectangle(new Pen(ClrTextDim), _maxBtnRect.X + 15, _maxBtnRect.Y + 12, 16, 13);
+        g.DrawRectangle(new Pen(Theme.TextDim), _maxBtnRect.X + 15, _maxBtnRect.Y + 12, 16, 13);
 
         // Close
-        var closeClr = _closeHover ? Color.FromArgb(196, 43, 56) : Color.Transparent;
+        var closeClr = _closeHover ? Theme.CloseHover : Color.Transparent;
         using (var b = new SolidBrush(closeClr)) g.FillRectangle(b, _closeBtnRect);
-        using (var pen = new Pen(_closeHover ? Color.White : ClrTextDim, 1.5f))
+        using (var pen = new Pen(_closeHover ? Color.White : Theme.TextDim, 1.5f))
         {
             g.DrawLine(pen, _closeBtnRect.X + 16, _closeBtnRect.Y + 12, _closeBtnRect.X + 30, _closeBtnRect.Y + 24);
             g.DrawLine(pen, _closeBtnRect.X + 30, _closeBtnRect.Y + 12, _closeBtnRect.X + 16, _closeBtnRect.Y + 24);
@@ -353,18 +434,17 @@ class SnapnoteForm : Form
     void BuildUI()
     {
         // --- Split container (main canvas) ---
+        // SplitterDistance / Panel*MinSize are set after the form has a final
+        // Width — earlier assignment throws InvalidOperationException when the
+        // form is constructed at default (small) width before being sized.
         var split = new SplitContainer();
         split.Dock = DockStyle.Fill;
         split.SplitterWidth = 1;
-        split.BackColor = ClrBorder;
-        split.ForeColor = ClrText;
+        split.BackColor = Theme.Border;
+        split.ForeColor = Theme.Text;
         Controls.Add(split);
-        Load += (s3, e3) =>
-        {
-            SafeSplitterMinSizes(split, 150, 300);
-            SafeSplitterDistance(split, 270);
-        };
-        Resize += (s3, e3) => SafeSplitterDistance(split, split.SplitterDistance);
+        Load += (s3, e3) => ApplySplitLayout(split);
+        Resize += (s3, e3) => ApplySplitLayout(split);
 
         // =================== LEFT SIDEBAR ===================
         var left = new TableLayoutPanel();
@@ -372,7 +452,7 @@ class SnapnoteForm : Form
         left.Padding = new Padding(16, 14, 16, 14);
         left.ColumnCount = 1;
         left.RowCount = 12;
-        left.BackColor = ClrSurface;
+        left.BackColor = Theme.Surface;
 
         // Row 0: Section label
         left.Controls.Add(ThemeLabel("CAPTURE", true), 0, 0);
@@ -384,8 +464,8 @@ class SnapnoteForm : Form
             Height = 48,
             Font = new Font("Segoe UI", 12, FontStyle.Bold),
             ForeColor = Color.White,
-            AccentColor = ClrAccent,
-            AccentHoverColor = ClrAccentHover,
+            AccentColor = Theme.Accent,
+            AccentHoverColor = Theme.AccentHover,
             Dock = DockStyle.Fill,
         };
         _captureBtn.Click += (s, e) => CaptureAndSave();
@@ -396,7 +476,7 @@ class SnapnoteForm : Form
         _suggestedFolder = new Label
         {
             Text = "\U0001f4c1  —",
-            ForeColor = ClrTextDim,
+            ForeColor = Theme.TextDim,
             Font = new Font("Segoe UI", 10, FontStyle.Bold),
             Dock = DockStyle.Fill,
             Padding = new Padding(2, 6, 2, 2)
@@ -426,7 +506,7 @@ class SnapnoteForm : Form
         var folderRow = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill, Height = 32 };
         _folderCombo = DarkCombo();
         _folderCombo.Height = 32;
-        _folderCombo.Items.Add("Vault Root");
+        _folderCombo.Items.Add(RootFolderName);
         _folderCombo.SelectedIndex = 0;
         folderRow.Controls.Add(_folderCombo, 0, 0);
         var newFolderBtn = FlatBtn("+", 32);
@@ -434,23 +514,7 @@ class SnapnoteForm : Form
         newFolderBtn.Font = new Font("Segoe UI", 14, FontStyle.Regular);
         newFolderBtn.Margin = new Padding(4, 0, 0, 0);
         newFolderBtn.Padding = new Padding(0, 2, 0, 0);
-        newFolderBtn.Click += (s, e) =>
-        {
-            var name = Microsoft.VisualBasic.Interaction.InputBox("New folder name:", "Create Folder", "", -1, -1);
-            if (!string.IsNullOrWhiteSpace(name) && name.Trim() != "Vault Root")
-            {
-                name = name.Trim();
-                var dir = Path.Combine(VaultPath, name);
-                try
-                {
-                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                    _folderCombo.Items.Insert(1, name);
-                    _folderCombo.SelectedIndex = _folderCombo.FindStringExact(name);
-                    AddEvent("Created folder: " + name);
-                }
-                catch (Exception ex) { AddEvent("Error creating folder: " + ex.Message); }
-            }
-        };
+        newFolderBtn.Click += (s, e) => PromptCreateFolder(_folderCombo, VaultPath, AddEvent);
         folderRow.Controls.Add(newFolderBtn, 1, 0);
         left.Controls.Add(folderRow, 0, 5);
 
@@ -492,8 +556,8 @@ class SnapnoteForm : Form
             BorderStyle = BorderStyle.None,
             IntegralHeight = false,
             Height = 70,
-            BackColor = Color.FromArgb(38, 38, 58),
-            ForeColor = ClrTextDim
+            BackColor = Theme.RecentBg,
+            ForeColor = Theme.TextDim
         };
         left.Controls.Add(_recentList, 0, 10);
 
@@ -508,17 +572,17 @@ class SnapnoteForm : Form
         right.RowCount = 2;
         right.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
         right.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
-        right.BackColor = ClrBg;
+        right.BackColor = Theme.Bg;
 
         // Top: custom tab bar (buttons + panels, no native TabControl)
-        var tabArea = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = ClrBg };
+        var tabArea = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.Bg };
 
         // Tab bar: horizontal row of buttons
         var tabBar = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             Height = 34,
-            BackColor = Color.FromArgb(24, 24, 38),
+            BackColor = Theme.TitleBar,
             Padding = new Padding(8, 0, 0, 0),
             WrapContents = false
         };
@@ -528,32 +592,26 @@ class SnapnoteForm : Form
         for (int i = 0; i < 3; i++)
         {
             var idx = i;
-            _tabButtons[i] = new Button
+            _tabButtons[i] = new TabButton
             {
                 Text = tabNames[i],
-                FlatStyle = FlatStyle.Flat,
-                FlatAppearance = { BorderSize = 0 },
-                BackColor = Color.Transparent,
                 ForeColor = i == 0 ? Color.White : Color.FromArgb(139, 139, 159),
                 Font = new Font("Segoe UI", 9.5f, i == 0 ? FontStyle.Bold : FontStyle.Regular),
-                Height = 34,
-                Width = 100,
+                Height = Sizing.HTabBar,
+                Width = Sizing.WTab,
                 Cursor = Cursors.Hand,
-                TextAlign = ContentAlignment.MiddleCenter,
-                Padding = new Padding(0),
-                Margin = new Padding(0)
+                Tag = idx,
             };
-            _tabButtons[i].Paint += (s, e) => DrawTabButton(s, e, idx);
             _tabButtons[i].Click += (s, e) => SwitchTab(idx);
             tabBar.Controls.Add(_tabButtons[i]);
         }
         tabArea.Controls.Add(tabBar, 0, 0);
 
         // Tab content panels (only one visible at a time)
-        var tabContent = new Panel { Dock = DockStyle.Fill, BackColor = ClrBg, Padding = new Padding(0) };
+        var tabContent = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = new Padding(0) };
 
         // Panel 0: Clipboard
-        _tabPanels[0] = new Panel { Dock = DockStyle.Fill, BackColor = ClrCard, Padding = new Padding(14) };
+        _tabPanels[0] = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Card, Padding = new Padding(14) };
         var clipInner = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
         clipInner.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         clipInner.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
@@ -564,8 +622,8 @@ class SnapnoteForm : Form
             Dock = DockStyle.Fill,
             ScrollBars = ScrollBars.Vertical,
             Font = new Font("Consolas", 10),
-            BackColor = Color.FromArgb(42, 42, 62),
-            ForeColor = ClrText,
+            BackColor = Theme.Surface,
+            ForeColor = Theme.Text,
             BorderStyle = BorderStyle.None
         };
         TryDarkScrollbar(_clipPreview);
@@ -575,7 +633,7 @@ class SnapnoteForm : Form
             Text = "",
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 9.5f),
-            ForeColor = ClrTextDim,
+            ForeColor = Theme.TextDim,
             TextAlign = ContentAlignment.MiddleLeft,
             Padding = new Padding(2, 4, 2, 2)
         };
@@ -584,12 +642,12 @@ class SnapnoteForm : Form
         tabContent.Controls.Add(_tabPanels[0]);
 
         // Panel 1: AI Output
-        _tabPanels[1] = new Panel { Dock = DockStyle.Fill, BackColor = ClrCard, Padding = new Padding(14), Visible = false };
+        _tabPanels[1] = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Card, Padding = new Padding(14), Visible = false };
         var aiLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Padding = new Padding(0) };
         aiLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         aiLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         aiLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
-        aiLayout.Controls.Add(new Label { Text = "Title / Content:", Font = new Font("Segoe UI", 9), ForeColor = ClrTextDim }, 0, 0);
+        aiLayout.Controls.Add(new Label { Text = "Title / Content:", Font = new Font("Segoe UI", 9), ForeColor = Theme.TextDim }, 0, 0);
         aiLayout.SetColumnSpan(aiLayout.Controls[aiLayout.Controls.Count - 1], 2);
         _aiOutputBox = new TextBox
         {
@@ -598,22 +656,22 @@ class SnapnoteForm : Form
             Dock = DockStyle.Fill,
             ScrollBars = ScrollBars.Vertical,
             Font = new Font("Consolas", 9),
-            BackColor = Color.FromArgb(42, 42, 62),
-            ForeColor = ClrText,
+            BackColor = Theme.Surface,
+            ForeColor = Theme.Text,
             BorderStyle = BorderStyle.None
         };
         TryDarkScrollbar(_aiOutputBox);
         aiLayout.Controls.Add(_aiOutputBox, 0, 1);
         aiLayout.SetColumnSpan(_aiOutputBox, 2);
-        aiLayout.Controls.Add(new Label { Text = "Keywords / Tags:", Font = new Font("Segoe UI", 9), ForeColor = ClrTextDim }, 0, 2);
+        aiLayout.Controls.Add(new Label { Text = "Keywords / Tags:", Font = new Font("Segoe UI", 9), ForeColor = Theme.TextDim }, 0, 2);
         _keywordsBox = new TextBox
         {
             Multiline = true,
             ReadOnly = true,
             Dock = DockStyle.Fill,
             Font = new Font("Consolas", 9),
-            BackColor = Color.FromArgb(42, 42, 62),
-            ForeColor = ClrText,
+            BackColor = Theme.Surface,
+            ForeColor = Theme.Text,
             BorderStyle = BorderStyle.None,
             Height = 60
         };
@@ -623,7 +681,7 @@ class SnapnoteForm : Form
         tabContent.Controls.Add(_tabPanels[1]);
 
         // Panel 2: Preview
-        _tabPanels[2] = new Panel { Dock = DockStyle.Fill, BackColor = ClrCard, Padding = new Padding(14), Visible = false };
+        _tabPanels[2] = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Card, Padding = new Padding(14), Visible = false };
         var webBrowser = new WebBrowser { Dock = DockStyle.Fill, ScrollBarsEnabled = true };
         webBrowser.DocumentText = "<html><body style='background:#2a2a3e;color:#e0e0e0;font-family:Segoe UI;padding:20px'><p>Preview appears here after capture.</p></body></html>";
         _tabPanels[2].Controls.Add(webBrowser);
@@ -643,23 +701,23 @@ class SnapnoteForm : Form
         {
             Text = "ACTIVITY",
             Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-            ForeColor = ClrTextDim,
+            ForeColor = Theme.TextDim,
             Height = 18,
             AutoSize = true
         };
         activityHeaderRow.Controls.Add(activityHeader);
-        var clearLogBtn = new Button
+        var clearLogBtn = new SecondaryButton
         {
             Text = "Clear",
-            FlatStyle = FlatStyle.Flat,
             Font = new Font("Segoe UI", 7.5f),
             ForeColor = Color.FromArgb(100, 100, 120),
-            BackColor = Color.Transparent,
-            FlatAppearance = { BorderSize = 0 },
-            Height = 18,
-            Width = 40,
+            BaseColor = Color.Transparent,
+            HoverColor = Color.FromArgb(50, 50, 70),
+            BorderColor = Color.Transparent,
+            Height = Sizing.HActivityClear,
+            Width = Sizing.WBtnClear,
             Cursor = Cursors.Hand,
-            Margin = new Padding(8, 0, 0, 0)
+            Margin = new Padding(8, 0, 0, 0),
         };
         clearLogBtn.Click += (s, e) => { _activityLog.Clear(); AddEvent("Log cleared"); };
         activityHeaderRow.Controls.Add(clearLogBtn);
@@ -668,7 +726,7 @@ class SnapnoteForm : Form
         {
             Dock = DockStyle.Fill,
             Font = new Font("Consolas", 9),
-            BackColor = Color.FromArgb(18, 18, 30),
+            BackColor = Theme.LogBg,
             ForeColor = Color.FromArgb(0, 200, 0),
             BorderStyle = BorderStyle.None,
             ReadOnly = true,
@@ -682,10 +740,10 @@ class SnapnoteForm : Form
 
         // --- Status strip (dark) ---
         var strip = new StatusStrip();
-        strip.BackColor = Color.FromArgb(24, 24, 38);
-        strip.ForeColor = ClrTextDim;
-        _statusLabel = new ToolStripStatusLabel { Text = "Ready", ForeColor = ClrTextDim };
-        _vaultStatusLabel = new ToolStripStatusLabel { Text = "", Spring = true, TextAlign = ContentAlignment.MiddleRight, ForeColor = ClrTextDim };
+        strip.BackColor = Theme.TitleBar;
+        strip.ForeColor = Theme.TextDim;
+        _statusLabel = new ToolStripStatusLabel { Text = "Ready", ForeColor = Theme.TextDim };
+        _vaultStatusLabel = new ToolStripStatusLabel { Text = "", Spring = true, TextAlign = ContentAlignment.MiddleRight, ForeColor = Theme.TextDim };
         strip.Items.Add(_statusLabel);
         strip.Items.Add(_vaultStatusLabel);
         Controls.Add(strip);
@@ -698,7 +756,7 @@ class SnapnoteForm : Form
         {
             Text = text,
             Font = new Font("Segoe UI", isMain ? 9.5f : 8.5f, isMain ? FontStyle.Bold : FontStyle.Regular),
-            ForeColor = isMain ? ClrAccent : ClrTextDim,
+            ForeColor = isMain ? Theme.Accent : Theme.TextDim,
             Height = 22,
             Padding = new Padding(0, isMain ? 4 : 2, 0, 2)
         };
@@ -716,62 +774,113 @@ class SnapnoteForm : Form
         }
     }
 
-    void DrawTabButton(object sender, PaintEventArgs e, int idx)
-    {
-        var g = e.Graphics;
-        var btn = (Button)sender;
-        var rect = new Rectangle(0, 0, btn.Width, btn.Height);
-
-        if (_activeTab == idx)
-        {
-            // Accent underline 3px
-            using (var pen = new Pen(ClrAccent, 3))
-                g.DrawLine(pen, rect.X + 12, rect.Bottom - 1, rect.Right - 12, rect.Bottom - 1);
-        }
-    }
-
     void TryDarkScrollbar(Control ctl)
     {
         try { NativeMethods.SetWindowTheme(ctl.Handle, "DarkMode_Explorer", null); } catch { }
     }
 
-    static void SafeSplitterMinSizes(SplitContainer sc, int p1, int p2)
+    // Single source of truth for the active destination folder. Updates the
+    // suggested-folder label, the destination combo, and clears the
+    // confidence badge atomically. Anything that mutates "what folder are we
+    // saving to right now" should call this.
+    void SetCurrentFolder(string folder, bool showConfidenceColor = false)
     {
-        try
+        if (string.IsNullOrWhiteSpace(folder)) folder = RootFolderName;
+        _currentFolder = folder;
+        if (_suggestedFolder != null)
         {
-            sc.Panel1MinSize = p1;
-            sc.Panel2MinSize = p2;
+            _suggestedFolder.Text = "📁  " + folder;
+            _suggestedFolder.ForeColor = showConfidenceColor && folder != RootFolderName
+                ? Theme.FolderHit
+                : (folder == RootFolderName ? Theme.FolderRoot : Theme.Text);
         }
-        catch { }
+        if (_confidenceBadge != null) _confidenceBadge.Text = "";
+        if (_folderCombo != null)
+        {
+            var idx = _folderCombo.FindStringExact(folder);
+            if (idx >= 0) _folderCombo.SelectedIndex = idx;
+        }
     }
 
-    static void SafeSplitterDistance(SplitContainer sc, int desired)
+    // Prompt the user to create a new subfolder under vaultPath. Validates
+    // against the reserved root name, refuses duplicates, creates the
+    // directory, and inserts the new entry at index 1 of the combo (right
+    // after the root). Shared by the main-form "+" button and the folder
+    // picker dialog — the dialog passes a callback for "log this" since
+    // it doesn't own the activity log.
+    internal static void PromptCreateFolder(ComboBox combo, string vaultPath, Action<string> log)
+    {
+        string newName = Microsoft.VisualBasic.Interaction.InputBox(
+            "New folder name:", "Create Folder", "", -1, -1);
+        if (string.IsNullOrWhiteSpace(newName)) return;
+        newName = newName.Trim();
+        if (newName.Equals(RootFolderName, StringComparison.OrdinalIgnoreCase))
+        {
+            log("ERROR: Cannot use reserved name '" + RootFolderName + "'");
+            return;
+        }
+        string fullPath = Path.Combine(vaultPath, newName);
+        if (Directory.Exists(fullPath))
+        {
+            log("ERROR: Folder already exists: " + newName);
+            return;
+        }
+        try
+        {
+            Directory.CreateDirectory(fullPath);
+            int insertAt = combo.Items.Count > 0 && combo.Items[0].ToString() == RootFolderName
+                ? 1 : combo.Items.Count;
+            combo.Items.Insert(insertAt, newName);
+            var idx = combo.FindStringExact(newName);
+            if (idx >= 0) combo.SelectedIndex = idx;
+            log("Created folder: " + newName);
+        }
+        catch (Exception ex)
+        {
+            log("ERROR: Failed to create folder: " + ex.Message);
+        }
+    }
+
+    // Single entry point for splitter sizing — called from Load (after the
+    // form has a final Width) and Resize (when the user drags the edge).
+    // Guards against InvalidOperationException, negative widths, and the
+    // Resize handler recursively clobbering a good position.
+    static void ApplySplitLayout(SplitContainer sc)
     {
         try
         {
-            if (sc.Width <= sc.Panel1MinSize + sc.Panel2MinSize) return;
-            var clamped = Math.Max(sc.Panel1MinSize, Math.Min(desired, sc.Width - sc.Panel2MinSize));
-            sc.SplitterDistance = clamped;
+            if (sc.Width <= 0) return;
+
+            // Min sizes first, clamped so they can never exceed the form width
+            var p1 = Math.Min(Sizing.SplitPanel1Min, sc.Width - 1);
+            var p2 = Math.Min(Sizing.SplitPanel2Min, sc.Width - p1 - 1);
+            sc.Panel1MinSize = p1;
+            sc.Panel2MinSize = p2;
+
+            // Default distance; fall back to current value if Width is too small.
+            if (sc.Width > p1 + p2)
+                sc.SplitterDistance = Sizing.SplitDefaultDist;
         }
-        catch { }
+        catch
+        {
+            // Some .NET versions throw on the first Layout pass; the next
+            // Resize will retry, so swallowing here is safe.
+        }
     }
 
     Button FlatBtn(string text, int width)
     {
-        var btn = new Button
+        // Returns an owner-drawn SecondaryButton — full GDI+ paint, no reliance
+        // on FlatStyle.Flat + FlatAppearance (which can leak a focus rectangle
+        // on theme/high-contrast pass). Theme parity with AccentButton.
+        var btn = new SecondaryButton
         {
             Text = text,
             Width = width,
-            Height = 28,
-            FlatStyle = FlatStyle.Flat,
-            ForeColor = ClrText,
-            BackColor = ClrCard,
-            FlatAppearance = { BorderColor = ClrBorder, BorderSize = 1 },
+            Height = Sizing.HBtn,
+            ForeColor = Theme.Text,
             Cursor = Cursors.Hand,
-            TextAlign = ContentAlignment.MiddleCenter
         };
-        btn.MouseEnter += (s, e) => btn.BackColor = Color.FromArgb(60, 60, 85);
-        btn.MouseLeave += (s, e) => btn.BackColor = ClrCard;
         return btn;
     }
 
@@ -781,8 +890,8 @@ class SnapnoteForm : Form
         {
             DrawMode = DrawMode.OwnerDrawFixed,
             DropDownStyle = ComboBoxStyle.DropDownList,
-            BackColor = Color.FromArgb(35, 35, 55),
-            ForeColor = ClrText,
+            BackColor = Theme.ComboBg,
+            ForeColor = Theme.Text,
             FlatStyle = FlatStyle.Flat,
             ItemHeight = 22
         };
@@ -791,19 +900,14 @@ class SnapnoteForm : Form
         {
             if (e.Index < 0) return;
             e.DrawBackground();
-            using (var b = new SolidBrush((e.State & DrawItemState.Selected) != 0 ? ClrAccent : Color.Transparent))
+            using (var b = new SolidBrush((e.State & DrawItemState.Selected) != 0 ? Theme.Accent : Color.Transparent))
                 e.Graphics.FillRectangle(b, e.Bounds);
             var txt = cb.Items[e.Index].ToString();
-            TextRenderer.DrawText(e.Graphics, txt, Font, e.Bounds, ClrText,
+            TextRenderer.DrawText(e.Graphics, txt, Font, e.Bounds, Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             e.DrawFocusRectangle();
         };
         // Custom paint for dropdown arrow via WndProc subclass
-        cb.HandleCreated += (s, e) =>
-        {
-            var parentForm = cb.FindForm();
-            if (parentForm != null) { } // attacher lives in next statement
-        };
         return cb;
     }
 
@@ -986,7 +1090,7 @@ class SnapnoteForm : Form
     void LoadFolders()
     {
         _folderCombo.Items.Clear();
-        _folderCombo.Items.Add("Vault Root");
+        _folderCombo.Items.Add(RootFolderName);
         if (Directory.Exists(VaultPath))
         {
             foreach (var d in Directory.GetDirectories(VaultPath))
@@ -1022,29 +1126,28 @@ class SnapnoteForm : Form
             {
                 AddEvent("Clipboard is empty");
                 _statusLabel.Text = "Clipboard is empty";
-                _suggestedFolder.Text = "\U0001f4c1  —";
-                _confidenceBadge.Text = "";
+                if (_suggestedFolder != null) _suggestedFolder.Text = "📁  —";
+                if (_confidenceBadge != null) _confidenceBadge.Text = "";
                 _tray.ShowBalloonTip(2000, "snapnote", "Clipboard is empty.", ToolTipIcon.Warning);
                 return;
             }
 
-            _clipPreview.Text = SanitizeDisplay(text.Length > 2000 ? text.Substring(0, 2000) + "\n\n[...truncated]" : text);
+            _clipPreview.Text = SanitizeDisplay(text.Length > Sizing.ClipPreviewMax ? text.Substring(0, Sizing.ClipPreviewMax) + "\n\n[...truncated]" : text);
 
             // Stats: words, chars, reading time
             var wordCount = Regex.Matches(text, @"\S+").Count;
             var charCount = text.Length;
             var readingTime = Math.Max(1, (int)Math.Round((double)wordCount / 200));
-            _statsLabel.Text = string.Format("\U0001f4c4  {0:n0} words  \u00b7  {1:n0} chars  \u00b7  ~{2} min read",
+            _statsLabel.Text = string.Format("\ud83d\udcc4  {0:n0} words  \u00b7  {1:n0} chars  \u00b7  ~{2} min read",
                 wordCount, charCount, readingTime);
             AddEvent(string.Format("Clipboard: {0:n0} chars, {1:n0} words", charCount, wordCount));
 
-            // Step 2: classify with confidence
+            // Step 2: classify with confidence. Show the AI suggestion as the
+            // "current folder" but only provisionally — the user picks next.
             _statusLabel.Text = "Classifying...";
-            string folder;
-            double confidence;
+            string folder; double confidence;
             Classify(text, out folder, out confidence);
-            _suggestedFolder.Text = "\U0001f4c1  " + folder;
-            _suggestedFolder.ForeColor = folder == "Vault Root" ? Color.FromArgb(120, 120, 120) : Color.FromArgb(0, 140, 0);
+            SetCurrentFolder(folder, showConfidenceColor: true);
             if (confidence > 0)
             {
                 _confidenceBadge.Text = string.Format("{0:P0}", confidence);
@@ -1057,8 +1160,9 @@ class SnapnoteForm : Form
                 AddEvent(string.Format("Classified as: {0}", folder));
             }
 
-            // Step 3: let user pick folder before saving
-            using (var picker = new FolderPickerDialog(text, folder, VaultPath))
+            // Step 3: let user pick folder before saving. Whatever they pick
+            // becomes the source of truth for all subsequent UI.
+            using (var picker = new FolderPickerDialog(text, folder, VaultPath, AddEvent))
             {
                 if (picker.ShowDialog(this) != DialogResult.OK)
                 {
@@ -1068,10 +1172,7 @@ class SnapnoteForm : Form
                 }
                 folder = picker.SelectedFolder;
             }
-            _suggestedFolder.Text = "\U0001f4c1  " + folder;
-            _confidenceBadge.Text = "";
-            var idx = _folderCombo.FindStringExact(folder);
-            _folderCombo.SelectedIndex = idx >= 0 ? idx : 0;
+            SetCurrentFolder(folder);
             AddEvent("User selected folder: " + folder);
 
             // Step 4: AI suggestions (rename + tags)
@@ -1085,8 +1186,10 @@ class SnapnoteForm : Form
                 {
                     suggestedTitle = suggestion["title"];
                     suggestedTags = suggestion["keywords"];
-                    _aiOutputBox.Text = "Title: " + suggestedTitle + "\n\n" + (suggestion.ContainsKey("content") ? suggestion["content"] : "");
-                    _keywordsBox.Text = suggestedTags;
+                    var aiText = "Title: " + SanitizeDisplay(suggestedTitle) + "\n\n" +
+                                 SanitizeDisplay(suggestion.ContainsKey("content") ? suggestion["content"] : "");
+                    _aiOutputBox.Text = aiText;
+                    _keywordsBox.Text = SanitizeDisplay(suggestedTags);
                     AddEvent("AI suggestions ready");
                 }
             }
@@ -1129,7 +1232,7 @@ class SnapnoteForm : Form
                             _tray.ShowBalloonTip(2000, "snapnote", string.Format("Formatted as '{0}'", title), ToolTipIcon.Info);
 
                             // Update AI Output tab
-                            _aiOutputBox.Text = "Title: " + title + "\n\n" + content;
+                            _aiOutputBox.Text = "Title: " + SanitizeDisplay(title) + "\n\n" + SanitizeDisplay(content);
                             SwitchTab(1);
 
                             // Update Markdown preview
@@ -1149,7 +1252,7 @@ class SnapnoteForm : Form
 
             // Step 7: offer open in Obsidian
             var obsPath = "snapnotes";
-            if (folder != "Vault Root") obsPath += "/" + folder;
+            if (folder != RootFolderName) obsPath += "/" + folder;
             obsPath += "/" + Path.GetFileNameWithoutExtension(fileName) + ".md";
             var obsUri = string.Format("obsidian://open?vault={0}&file={1}",
                 Uri.EscapeDataString("OBSI_records"), Uri.EscapeDataString(obsPath));
@@ -1334,9 +1437,9 @@ class SnapnoteForm : Form
         if (safe.Length > 40) safe = safe.Substring(0, 40).Trim();
         if (string.IsNullOrWhiteSpace(safe)) safe = DateTime.Now.ToString("yyyy-MM-dd HHmm");
 
-        if (string.IsNullOrWhiteSpace(folder)) folder = "Vault Root";
+        if (string.IsNullOrWhiteSpace(folder)) folder = RootFolderName;
 
-        var dir = folder == "Vault Root" ? VaultPath : Path.Combine(VaultPath, folder);
+        var dir = folder == RootFolderName ? VaultPath : Path.Combine(VaultPath, folder);
         if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
 
         var filePath = Path.Combine(dir, safe.Trim() + ".md");
@@ -1449,7 +1552,7 @@ class SnapnoteForm : Form
     // ================================================================
     void Classify(string text, out string folder, out double confidence)
     {
-        folder = "Vault Root";
+        folder = RootFolderName;
         confidence = 0;
 
         var folders = new List<string>();
@@ -1494,7 +1597,7 @@ class SnapnoteForm : Form
             var predicted = (string)parsed["folder"];
             if (parsed.ContainsKey("confidence"))
                 confidence = Convert.ToDouble(parsed["confidence"]);
-            if (predicted == "Vault Root" || folders.Contains(predicted))
+            if (predicted == RootFolderName || folders.Contains(predicted))
             {
                 folder = predicted;
                 return;
@@ -1656,7 +1759,10 @@ class SnapnoteForm : Form
     // ================================================================
     void AddEvent(string message)
     {
-        var line = string.Format("[{0:HH:mm:ss}] {1}", DateTime.Now, message);
+        // Sanitize so the RichTextBox can't render stray control glyphs from
+        // user/AI content or error message strings. Mirrors the preview path.
+        var safe = SanitizeDisplay(message);
+        var line = string.Format("[{0:HH:mm:ss}] {1}", DateTime.Now, safe);
         Debug.WriteLine(line);
 
         if (_activityLog != null && !_activityLog.IsDisposed)
@@ -1669,21 +1775,21 @@ class SnapnoteForm : Form
 
             char icon;
             Color color;
-            if (message.StartsWith("ERROR") || message.Contains("failed") || message.Contains("error"))
+            if (safe.StartsWith("ERROR") || safe.Contains("failed") || safe.Contains("error"))
             {
-                icon = '\u2715'; color = Color.FromArgb(255, 80, 80);
+                icon = '\u2715'; color = Theme.LogError;
             }
-            else if (message.StartsWith("Format") || message.Contains("Saved") || message.Contains("Formatted"))
+            else if (safe.StartsWith("Format") || safe.Contains("Saved") || safe.Contains("Formatted"))
             {
-                icon = '\u2713'; color = Color.FromArgb(80, 255, 80);
+                icon = '\u2713'; color = Theme.LogOk;
             }
-            else if (message.Contains("Classified") || message.Contains("Config"))
+            else if (safe.Contains("Classified") || safe.Contains("Config"))
             {
-                icon = '\u26a0'; color = Color.FromArgb(255, 255, 100);
+                icon = '\u26a0'; color = Theme.LogWarn;
             }
             else
             {
-                icon = '\u25cf'; color = Color.FromArgb(100, 200, 255);
+                icon = '\u25cf'; color = Theme.LogInfo;
             }
 
             _activityLog.SelectionStart = _activityLog.TextLength;
@@ -1692,7 +1798,7 @@ class SnapnoteForm : Form
             _activityLog.AppendText(icon + " " + line + "\n");
             _activityLog.ScrollToCaret();
 
-            while (_activityLog.Lines.Length > 200)
+            while (_activityLog.Lines.Length > Sizing.ActivityLogMax)
             {
                 var idx = _activityLog.Text.IndexOf('\n');
                 if (idx >= 0) _activityLog.Select(0, idx + 1);
@@ -1710,8 +1816,8 @@ class AccentButton : Button
     private bool _hover;
     private bool _pressed;
     private int _radius = 8;
-    public Color AccentColor = Color.FromArgb(99, 102, 241);
-    public Color AccentHoverColor = Color.FromArgb(129, 132, 255);
+    public Color AccentColor = Theme.Accent;
+    public Color AccentHoverColor = Theme.AccentHover;
 
     public AccentButton()
     {
@@ -1758,6 +1864,107 @@ class AccentButton : Button
 }
 
 // ================================================================
+// SECONDARY BUTTON (full owner-draw, no native chrome, replaces
+// FlatStyle.Flat + FlatAppearance which can leak a focus rectangle)
+// ================================================================
+class SecondaryButton : Button
+{
+    private bool _hover;
+    private bool _pressed;
+    private int _radius = 6;
+    public Color BaseColor = Theme.Card;
+    public Color HoverColor = Theme.ButtonHover;
+    public Color BorderColor = Theme.Border;
+
+    public SecondaryButton()
+    {
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, false);
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        Cursor = Cursors.Hand;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+        var r = _radius;
+
+        using (var path = new System.Drawing.Drawing2D.GraphicsPath())
+        {
+            path.AddArc(rect.X, rect.Y, r * 2, r * 2, 180, 90);
+            path.AddArc(rect.Right - r * 2, rect.Y, r * 2, r * 2, 270, 90);
+            path.AddArc(rect.Right - r * 2, rect.Bottom - r * 2, r * 2, r * 2, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - r * 2, r * 2, r * 2, 90, 90);
+            path.CloseFigure();
+
+            Color fill = _pressed ? ControlPaint.Dark(BaseColor) : _hover ? HoverColor : BaseColor;
+            using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+            using (var pen = new Pen(BorderColor, 1)) g.DrawPath(pen, path);
+        }
+
+        if (!string.IsNullOrEmpty(Text))
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, ForeColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+    }
+}
+
+// ================================================================
+// TAB BUTTON (borderless, custom underline; replaces FlatStyle.Flat
+// which leaks a focus rectangle on theme passes)
+// ================================================================
+class TabButton : Button
+{
+    private bool _hover;
+
+    public TabButton()
+    {
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, false);
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        Cursor = Cursors.Hand;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        var rect = new Rectangle(0, 0, Width, Height);
+
+        // Subtle hover background (no focus rectangle)
+        if (_hover)
+            using (var b = new SolidBrush(Color.FromArgb(40, 50, 50, 70)))
+                g.FillRectangle(b, rect);
+
+        // Centered text
+        if (!string.IsNullOrEmpty(Text))
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, ForeColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+        // Accent underline 3px on active tab. The active state is communicated
+        // externally via the active TabButton being the only one with
+        // Tag == current index. SnapnoteForm handles selection visuals via
+        // ForeColor/Font, so we use a small heuristic: if ForeColor is
+        // white (active), draw the underline. Avoids a back-pointer.
+        if (ForeColor.ToArgb() == Color.White.ToArgb())
+        {
+            using (var pen = new Pen(Theme.Accent, 3))
+                g.DrawLine(pen, rect.X + 12, rect.Bottom - 1, rect.Right - 12, rect.Bottom - 1);
+        }
+    }
+}
+
+// ================================================================
 // SETTINGS DIALOG (dark theme)
 // ================================================================
 class SettingsForm : Form
@@ -1767,13 +1974,6 @@ class SettingsForm : Form
     private CheckBox _startupCheck;
     private SnapnoteForm _parent;
 
-    private static readonly Color ClrBg = Color.FromArgb(30, 30, 46);
-    private static readonly Color ClrSurface = Color.FromArgb(42, 42, 62);
-    private static readonly Color ClrBorder = Color.FromArgb(58, 58, 78);
-    private static readonly Color ClrText = Color.FromArgb(224, 224, 224);
-    private static readonly Color ClrTextDim = Color.FromArgb(144, 144, 160);
-    private static readonly Color ClrAccent = Color.FromArgb(99, 102, 241);
-
     public SettingsForm(SnapnoteForm parent)
     {
         _parent = parent;
@@ -1781,13 +1981,13 @@ class SettingsForm : Form
         Size = new Size(560, 470);
         StartPosition = FormStartPosition.CenterParent;
         Font = new Font("Segoe UI", 10);
-        BackColor = ClrBg;
-        ForeColor = ClrText;
+        BackColor = Theme.Bg;
+        ForeColor = Theme.Text;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
 
-        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, BackColor = ClrBg };
+        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, BackColor = Theme.Bg };
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -1803,8 +2003,8 @@ class SettingsForm : Form
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(35, 35, 55),
-            ForeColor = ClrText,
+            BackColor = Theme.ComboBg,
+            ForeColor = Theme.Text,
             FlatStyle = FlatStyle.Flat,
             DrawMode = DrawMode.OwnerDrawFixed,
             ItemHeight = 22
@@ -1847,8 +2047,8 @@ class SettingsForm : Form
             Height = 70,
             Font = new Font("Consolas", 9),
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(35, 35, 55),
-            ForeColor = ClrText,
+            BackColor = Theme.ComboBg,
+            ForeColor = Theme.Text,
             BorderStyle = BorderStyle.FixedSingle
         };
         _keysBox.Text = string.Join(Environment.NewLine, _parent._apiKeys);
@@ -1863,7 +2063,7 @@ class SettingsForm : Form
         _startupCheck = new CheckBox
         {
             Text = "Start snapnote at Windows startup",
-            ForeColor = ClrText,
+            ForeColor = Theme.Text,
             BackColor = Color.Transparent,
             Dock = DockStyle.Fill,
             Height = 28,
@@ -1873,11 +2073,10 @@ class SettingsForm : Form
         panel.SetColumnSpan(_startupCheck, 2);
 
         // Row 6: Buttons
-        var btnRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, FlowDirection = FlowDirection.RightToLeft, BackColor = Color.FromArgb(24, 24, 38) };
-        var saveBtn = new AccentButton { Text = "Save", Width = 90, Height = 30, ForeColor = Color.White, AccentColor = ClrAccent, AccentHoverColor = Color.FromArgb(129, 132, 255) };
+        var btnRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.TitleBar };
+        var saveBtn = new AccentButton { Text = "Save", Width = 90, Height = 30, ForeColor = Color.White, AccentColor = Theme.Accent, AccentHoverColor = Theme.AccentHover };
         saveBtn.Click += (s, e) => { Save(); Close(); };
-        var cancelBtn = new Button { Text = "Cancel", Width = 90, Height = 30, FlatStyle = FlatStyle.Flat, BackColor = ClrSurface, ForeColor = ClrText };
-        cancelBtn.FlatAppearance.BorderColor = ClrBorder;
+        var cancelBtn = new SecondaryButton { Text = "Cancel", Width = 90, Height = 30, ForeColor = Theme.Text, BaseColor = Theme.Surface, BorderColor = Theme.Border };
         cancelBtn.Click += (s, e) => Close();
         btnRow.Controls.Add(saveBtn);
         btnRow.Controls.Add(cancelBtn);
@@ -1891,7 +2090,7 @@ class SettingsForm : Form
         return new Label
         {
             Text = text,
-            ForeColor = ClrTextDim,
+            ForeColor = Theme.TextDim,
             TextAlign = ContentAlignment.MiddleLeft,
             Height = 30
         };
@@ -1903,8 +2102,8 @@ class SettingsForm : Form
         {
             Text = initial,
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(35, 35, 55),
-            ForeColor = ClrText,
+            BackColor = Theme.ComboBg,
+            ForeColor = Theme.Text,
             BorderStyle = BorderStyle.FixedSingle
         };
     }
@@ -1914,9 +2113,9 @@ class SettingsForm : Form
         if (e.Index < 0) return;
         e.DrawBackground();
         var cb = (ComboBox)sender;
-        using (var b = new SolidBrush((e.State & DrawItemState.Selected) != 0 ? ClrAccent : Color.Transparent))
+        using (var b = new SolidBrush((e.State & DrawItemState.Selected) != 0 ? Theme.Accent : Color.Transparent))
             e.Graphics.FillRectangle(b, e.Bounds);
-        TextRenderer.DrawText(e.Graphics, cb.Items[e.Index].ToString(), Font, e.Bounds, ClrText,
+        TextRenderer.DrawText(e.Graphics, cb.Items[e.Index].ToString(), Font, e.Bounds, Theme.Text,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         e.DrawFocusRectangle();
     }
@@ -1970,31 +2169,27 @@ class FolderPickerDialog : Form
 {
     public string SelectedFolder { get; private set; }
 
-    private static readonly Color ClrBg = Color.FromArgb(30, 30, 46);
-    private static readonly Color ClrSurface = Color.FromArgb(42, 42, 62);
-    private static readonly Color ClrBorder = Color.FromArgb(56, 56, 84);
-    private static readonly Color ClrText = Color.FromArgb(224, 224, 224);
-    private static readonly Color ClrTextDim = Color.FromArgb(144, 144, 160);
-    private static readonly Color ClrAccent = Color.FromArgb(99, 102, 241);
-    private const int TITLE_H = 34;
+    private const int TITLE_H = Sizing.PickerTitleH;
     private Rectangle _closeRect;
     private bool _closeHover;
+    private Action<string> _log;
 
-    public FolderPickerDialog(string clipText, string suggestedFolder, string vaultPath)
+    public FolderPickerDialog(string clipText, string suggestedFolder, string vaultPath, Action<string> log = null)
     {
+        _log = log;
         Text = "snapnote — Choose Folder";
         Size = new Size(520, 430);
         MinimumSize = new Size(400, 300);
         StartPosition = FormStartPosition.CenterParent;
         Font = new Font("Segoe UI", 10);
-        BackColor = ClrBg;
-        ForeColor = ClrText;
+        BackColor = Theme.Bg;
+        ForeColor = Theme.Text;
         FormBorderStyle = FormBorderStyle.None;
         Padding = new Padding(1, TITLE_H, 1, 1);
 
         SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 10, 16, 14), ColumnCount = 1, RowCount = 5, BackColor = ClrBg };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 10, 16, 14), ColumnCount = 1, RowCount = 5, BackColor = Theme.Bg };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));  // header
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // preview
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));  // AI suggest
@@ -2006,7 +2201,7 @@ class FolderPickerDialog : Form
         {
             Text = "Save clipboard content to folder",
             Font = new Font("Segoe UI", 10, FontStyle.Bold),
-            ForeColor = ClrText,
+            ForeColor = Theme.Text,
             Height = 24,
             Padding = new Padding(0, 2, 0, 4)
         };
@@ -2020,8 +2215,8 @@ class FolderPickerDialog : Form
             Dock = DockStyle.Fill,
             ScrollBars = ScrollBars.Vertical,
             Font = new Font("Consolas", 9),
-            BackColor = Color.FromArgb(35, 35, 55),
-            ForeColor = ClrText,
+            BackColor = Theme.ComboBg,
+            ForeColor = Theme.Text,
             BorderStyle = BorderStyle.None,
             Text = SnapnoteForm.SanitizeDisplay(clipText.Length > 1000 ? clipText.Substring(0, 1000) + "\n\n[...]" : clipText)
         };
@@ -2032,7 +2227,7 @@ class FolderPickerDialog : Form
         {
             Text = "Suggested:  " + suggestedFolder,
             Font = new Font("Segoe UI", 9, FontStyle.Italic),
-            ForeColor = ClrAccent,
+            ForeColor = Theme.Accent,
             Height = 22,
             Padding = new Padding(0, 6, 0, 2)
         };
@@ -2045,13 +2240,13 @@ class FolderPickerDialog : Form
         {
             DropDownStyle = ComboBoxStyle.DropDown,
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(35, 35, 55),
-            ForeColor = ClrText,
+            BackColor = Theme.ComboBg,
+            ForeColor = Theme.Text,
             FlatStyle = FlatStyle.Flat,
             Height = 28,
             Font = new Font("Segoe UI", 10)
         };
-        folderCombo.Items.Add("Vault Root");
+        folderCombo.Items.Add(SnapnoteForm.RootFolderName);
         if (Directory.Exists(vaultPath))
         {
             foreach (var d in Directory.GetDirectories(vaultPath))
@@ -2067,35 +2262,17 @@ class FolderPickerDialog : Form
         folderRow.Controls.Add(folderCombo, 0, 0);
         folderRow.SetColumnSpan(folderCombo, 2);
 
-        var newBtn = new Button
+        var newBtn = new SecondaryButton
         {
             Text = "+",
-            Width = 32,
-            Height = 28,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = ClrSurface,
-            ForeColor = ClrAccent,
+            Width = Sizing.WBtnNewFolder,
+            Height = Sizing.HComboCompact,
+            ForeColor = Theme.Accent,
             Font = new Font("Segoe UI", 14, FontStyle.Bold),
             Cursor = Cursors.Hand,
             Margin = new Padding(4, 0, 0, 0)
         };
-        newBtn.Click += (s, e) =>
-        {
-            var name = Interaction.InputBox("New folder name:", "Create Folder", "", -1, -1);
-            if (!string.IsNullOrWhiteSpace(name) && name.Trim() != "Vault Root")
-            {
-                name = name.Trim();
-                var dir = Path.Combine(vaultPath, name);
-                try
-                {
-                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                    if (folderCombo.FindStringExact(name) < 0)
-                        folderCombo.Items.Insert(1, name);
-                    folderCombo.Text = name;
-                }
-                catch { }
-            }
-        };
+        newBtn.Click += (s, e) => SnapnoteForm.PromptCreateFolder(folderCombo, vaultPath, _log ?? (_ => { }));
         folderRow.Controls.Add(newBtn, 2, 0);
         layout.Controls.Add(folderRow, 0, 3);
 
@@ -2107,15 +2284,15 @@ class FolderPickerDialog : Form
             Width = 80,
             Height = 30,
             ForeColor = Color.White,
-            AccentColor = Color.FromArgb(99, 102, 241),
-            AccentHoverColor = Color.FromArgb(129, 132, 255),
+            AccentColor = Theme.Accent,
+            AccentHoverColor = Theme.AccentHover,
             Cursor = Cursors.Hand,
         };
         saveBtn.Click += (s, e) =>
         {
             var selected = folderCombo.Text.Trim();
-            if (string.IsNullOrWhiteSpace(selected)) selected = "Vault Root";
-            if (selected != "Vault Root")
+            if (string.IsNullOrWhiteSpace(selected)) selected = SnapnoteForm.RootFolderName;
+            if (selected != SnapnoteForm.RootFolderName)
             {
                 var dir = Path.Combine(vaultPath, selected);
                 if (!Directory.Exists(dir))
@@ -2125,16 +2302,15 @@ class FolderPickerDialog : Form
             DialogResult = DialogResult.OK;
             Close();
         };
-        var cancelBtn = new Button
+        var cancelBtn = new SecondaryButton
         {
             Text = "Cancel",
             Width = 80,
             Height = 30,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.Transparent,
-            ForeColor = ClrText,
+            ForeColor = Theme.Text,
             Cursor = Cursors.Hand,
-            FlatAppearance = { BorderColor = ClrBorder, BorderSize = 1 }
+            BaseColor = Color.Transparent,
+            BorderColor = Theme.Border,
         };
         cancelBtn.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
         btnRow.Controls.Add(saveBtn);
@@ -2153,17 +2329,17 @@ class FolderPickerDialog : Form
         base.OnPaint(e);
         var g = e.Graphics;
         var titleRect = new Rectangle(0, 0, Width, TITLE_H);
-        using (var b = new SolidBrush(Color.FromArgb(24, 24, 38)))
+        using (var b = new SolidBrush(Theme.TitleBar))
             g.FillRectangle(b, titleRect);
-        using (var pen = new Pen(ClrBorder))
+        using (var pen = new Pen(Theme.Border))
             g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-        using (var brush = new SolidBrush(ClrText))
+        using (var brush = new SolidBrush(Theme.Text))
             g.DrawString("snapnote", Font, brush, 12, 8);
 
         _closeRect = new Rectangle(Width - 40, 0, 40, TITLE_H);
-        var closeClr = _closeHover ? Color.FromArgb(196, 43, 56) : Color.Transparent;
+        var closeClr = _closeHover ? Theme.CloseHover : Color.Transparent;
         using (var b = new SolidBrush(closeClr)) g.FillRectangle(b, _closeRect);
-        using (var pen = new Pen(_closeHover ? Color.White : ClrTextDim, 1.5f))
+        using (var pen = new Pen(_closeHover ? Color.White : Theme.TextDim, 1.5f))
         {
             g.DrawLine(pen, _closeRect.X + 14, _closeRect.Y + 10, _closeRect.X + 26, _closeRect.Y + 24);
             g.DrawLine(pen, _closeRect.X + 26, _closeRect.Y + 10, _closeRect.X + 14, _closeRect.Y + 24);

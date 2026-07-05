@@ -16,7 +16,9 @@ $srcScript   = Join-Path $projectRoot "snapnote-setup.cs"
 $distDir     = Join-Path $projectRoot "dist"
 $outExe      = Join-Path $distDir "snapnote-setup.exe"
 
-# Files to embed as resources
+# Files to embed as resources. The GUI binary (snapnote.exe) lives in
+# dist/ (relative to this script) because it's a build artifact produced
+# by build-snapnote.ps1. If it's missing, we run that script first.
 $resources = @(
     "snapnote.ps1",
     "snapclassify.ps1",
@@ -24,7 +26,8 @@ $resources = @(
     "snapnote-watcher.ps1",
     "snapnote-hotkey.cs",
     "classifier_prompt.txt",
-    "config.example.json"
+    "config.example.json",
+    "dist\snapnote.exe"
 )
 
 # Locate csc.exe
@@ -41,6 +44,19 @@ if (-not (Test-Path $csc)) {
 if (-not (Test-Path $srcScript)) {
     Write-Host "ERROR: $srcScript not found." -ForegroundColor Red
     exit 1
+}
+
+# Ensure dist/snapnote.exe exists. If not, build it now via build-snapnote.ps1
+# so the installer has a GUI binary to embed. The build-snapnote script does
+# its own error handling and will exit non-zero on failure.
+$guiExe = Join-Path $projectRoot "dist\snapnote.exe"
+if (-not (Test-Path $guiExe)) {
+    Write-Host "dist\snapnote.exe not found. Building GUI first..." -ForegroundColor Yellow
+    & powershell -ExecutionPolicy Bypass -File (Join-Path $projectRoot "build-snapnote.ps1")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: build-snapnote.ps1 failed. Cannot build installer without GUI binary." -ForegroundColor Red
+        exit $LASTEXITCODE
+    }
 }
 
 # Verify all resource files exist

@@ -26,9 +26,14 @@ static class SnapnoteSetup
     static readonly string StartupDir =
         Environment.GetFolderPath(Environment.SpecialFolder.Startup);
 
+    // Resources embedded in snapnote-setup.exe and extracted to ~/.local/bin
+    // at install time. Includes both text/script files and the snapnote.exe
+    // GUI binary. The text files use stream.CopyTo just like the binary —
+    // GetManifestResourceStream returns a Stream regardless of underlying type.
     static readonly string[] Scripts = {
         "snapnote.ps1", "snapclassify.ps1", "snapformat.ps1",
-        "snapnote-watcher.ps1", "snapnote-hotkey.cs"
+        "snapnote-watcher.ps1", "snapnote-hotkey.cs",
+        "snapnote.exe"
     };
 
     [STAThread]
@@ -56,6 +61,7 @@ static class SnapnoteSetup
         private readonly ListBox _log;
         private readonly Button _installBtn;
         private readonly Button _exitBtn;
+        private readonly CheckBox _desktopShortcutChk;
 
         public InstallForm()
         {
@@ -73,10 +79,21 @@ static class SnapnoteSetup
             };
             Controls.Add(label);
 
+            // Desktop shortcut option. Unchecked by default — user opts in.
+            // Reads at install time via _desktopShortcutChk.Checked.
+            _desktopShortcutChk = new CheckBox
+            {
+                Text = "Create desktop shortcut to snapnote.exe",
+                Location = new System.Drawing.Point(12, 32),
+                Size = new System.Drawing.Size(480, 20),
+                Checked = false
+            };
+            Controls.Add(_desktopShortcutChk);
+
             _log = new ListBox
             {
-                Location = new System.Drawing.Point(12, 40),
-                Size = new System.Drawing.Size(480, 220),
+                Location = new System.Drawing.Point(12, 56),
+                Size = new System.Drawing.Size(480, 204),
                 ScrollAlwaysVisible = true,
                 HorizontalScrollbar = true
             };
@@ -131,6 +148,7 @@ static class SnapnoteSetup
                 Step5_WatcherTask();
                 Step6_CompileHotkey();
                 Step7_StartupShortcut();
+                Step8_DesktopShortcut();
                 Log("");
                 Log("=== install complete ===");
                 Success = true;
@@ -147,7 +165,7 @@ static class SnapnoteSetup
 
         void Step1_Directories()
         {
-            Log("[1/7] Creating directories...");
+            Log("[1/8] Creating directories...");
             foreach (var dir in new[] { BinDir, ConfigDir, VaultDir })
             {
                 if (!Directory.Exists(dir))
@@ -164,7 +182,7 @@ static class SnapnoteSetup
 
         void Step2_ExtractFiles()
         {
-            Log("[2/7] Installing scripts...");
+            Log("[2/8] Installing scripts and GUI binary...");
             var asm = Assembly.GetExecutingAssembly();
             foreach (var name in Scripts)
             {
@@ -203,7 +221,7 @@ static class SnapnoteSetup
 
         void Step3_Config()
         {
-            Log("[3/7] Setting up configuration...");
+            Log("[3/8] Setting up configuration...");
             var configPath = Path.Combine(ConfigDir, "config.json");
             if (!File.Exists(configPath))
             {
@@ -228,7 +246,7 @@ static class SnapnoteSetup
 
         void Step4_Path()
         {
-            Log("[4/7] Adding to user PATH...");
+            Log("[4/8] Adding to user PATH...");
             var userPath = Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User) ?? "";
             if (userPath.IndexOf(BinDir, StringComparison.OrdinalIgnoreCase) < 0)
             {
@@ -244,7 +262,7 @@ static class SnapnoteSetup
 
         void Step5_WatcherTask()
         {
-            Log("[5/7] Registering watcher (Task Scheduler)...");
+            Log("[5/8] Registering watcher (Task Scheduler)...");
             var taskName = "SnapnoteWatcher";
             var psScript = Path.Combine(BinDir, "snapnote-watcher.ps1");
 
@@ -270,7 +288,7 @@ try {{ Start-ScheduledTask -TaskName '{1}' -ErrorAction SilentlyContinue }} catc
 
         void Step6_CompileHotkey()
         {
-            Log("[6/7] Compiling hotkey daemon...");
+            Log("[6/8] Compiling hotkey daemon...");
 
             var csSource = Path.Combine(BinDir, "snapnote-hotkey.cs");
             var exeDest = Path.Combine(BinDir, "snapnote-hotkey.exe");
@@ -338,7 +356,7 @@ try {{ Start-ScheduledTask -TaskName '{1}' -ErrorAction SilentlyContinue }} catc
 
         void Step7_StartupShortcut()
         {
-            Log("[7/7] Creating startup shortcut...");
+            Log("[7/8] Creating startup shortcut...");
             var exePath = Path.Combine(BinDir, "snapnote-hotkey.exe");
             var shortcutPath = Path.Combine(StartupDir, "snapnote-hotkey.lnk");
 
@@ -370,6 +388,50 @@ try {{ Start-ScheduledTask -TaskName '{1}' -ErrorAction SilentlyContinue }} catc
             {
                 Log(string.Format("  Failed to create shortcut: {0}", ex.Message));
                 Log("  Create manually: right-click shell:startup, New -> Shortcut, browse to " + exePath);
+            }
+        }
+
+        // Optional desktop shortcut to the GUI binary. Skipped unless the user
+        // checked the box. WScript.Shell COM is the same late-bound pattern
+        // used by Step7 — no COMReference needed in csc.
+        void Step8_DesktopShortcut()
+        {
+            if (!_desktopShortcutChk.Checked)
+            {
+                Log("[8/8] Desktop shortcut: skipped (checkbox unchecked)");
+                return;
+            }
+            var exePath = Path.Combine(BinDir, "snapnote.exe");
+            var desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+            var shortcutPath = Path.Combine(desktopDir, "snapnote.lnk");
+
+            if (!File.Exists(exePath))
+            {
+                Log("  WARNING: snapnote.exe not found at " + exePath + ". Shortcut not created.");
+                Log("  Check the [2/8] log above for extraction errors.");
+                return;
+            }
+
+            try
+            {
+                var shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                var shortcut = shell.GetType().InvokeMember(
+                    "CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { shortcutPath });
+                shortcut.GetType().InvokeMember(
+                    "TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { exePath });
+                shortcut.GetType().InvokeMember(
+                    "WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { BinDir });
+                shortcut.GetType().InvokeMember(
+                    "Description", BindingFlags.SetProperty, null, shortcut, new object[] { "snapnote — clipboard-to-Obsidian capture (Alt+Y)" });
+                shortcut.GetType().InvokeMember(
+                    "Save", BindingFlags.InvokeMethod, null, shortcut, null);
+                Log(string.Format("  Created shortcut -> {0}", shortcutPath));
+                Log(string.Format("  Target: {0}", exePath));
+            }
+            catch (Exception ex)
+            {
+                Log(string.Format("  Failed to create desktop shortcut: {0}", ex.Message));
+                Log("  Create manually: right-click desktop, New -> Shortcut, browse to " + exePath);
             }
         }
 

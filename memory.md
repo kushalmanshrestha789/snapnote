@@ -1,4 +1,4 @@
-# snapnote — Session Memory
+﻿# snapnote — Session Memory
 
 ## 2026-07-04: Full C# GUI rewrite + UI redesign
 
@@ -189,3 +189,249 @@ snapnote.exe (C# WinForms, 67 KB)
 - `classifier_prompt.txt` exists but is not used by snapnote.cs (prompt is inline — kept for external script compatibility)
 - Old snapclassify scripts still return "root" (legacy, GUI does inline classify with "Vault Root")
 - Dead files in %USERPROFILE%\.local\bin\ (snapnote.ps1, snapclassify.ps1, snapnote-hotkey.cs) could be cleaned up
+
+## 2026-07-04 (current session): Full code review + targeted refactor pass
+
+### User request
+"Do a full code review and targeted refactor pass on the Snapnote WinForms (.NET 4.8.1) codebase in this repo. Focus areas, in order:
+1. INITIALIZATION / LAYOUT TIMING — Audit BuildUI for SplitContainer.SplitterDistance timing bugs; fix with Load/Layout events, clamping, resize-safe recompute
+2. DUPLICATED / MISSING TEXT SANITIZATION — Consolidate into one shared 'prepare text for display' utility; route all UI text through it (titlebar, clipboard preview, modal preview, labels, status)
+3. STATE SOURCE-OF-TRUTH AUDIT — Confirm 'current destination folder' and 'current classification status' are read from one shared state object
+4. CUSTOM BUTTON STYLING — Replace FlatStyle.Flat + FlatAppearance with proper owner-drawn button class for all primary-action buttons
+5. GENERAL — Flag duplicated logic, magic numbers, theme duplication across classes
+
+Constraints: 'Do not touch AI classification logic, Ollama integration, or file-save logic unless a bug in this list traces directly into them. Report findings per section before making changes if the fix touches more than ~3 files.'"
+
+After refactor: "if memory.md exist plz update it with this chat context along with the step you are going to do in detail such that local agent can also do those task without hallucination"
+
+### Build environment
+- Compiler: `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`
+- Build command (from `windows/`): `powershell -ExecutionPolicy Bypass -File build-snapnote.ps1`
+- Required references: System.Windows.Forms.dll, System.Drawing.dll, System.dll, System.Web.Extensions.dll, Microsoft.VisualBasic.dll (added in commit 3833ce9 for InputBox)
+- Source: `windows/snapnote.cs` (single file, ~2380 lines)
+- Output: `windows/dist/snapnote.exe`
+
+### Section 1 — Layout timing — DONE
+**Problem:** SplitContainer.Panel1MinSize/Panel2MinSize set in constructor at default container width (150px) — `Width - Panel2MinSize` became negative → InvalidOperationException. SplitterDistance set without clamping.
+
+**Fix:** Replaced ad-hoc setters with one entry point `ApplySplitLayout(SplitContainer sc)`:
+```csharp
+static void ApplySplitLayout(SplitContainer sc)
+{
+    try
+    {
+        if (sc.Width <= 0) return;
+        var p1 = Math.Min(Layout.SplitPanel1Min, sc.Width - 1);
+        var p2 = Math.Min(Layout.SplitPanel2Min, sc.Width - p1 - 1);
+        sc.Panel1MinSize = p1;
+        sc.Panel2MinSize = p2;
+        if (sc.Width > p1 + p2)
+            sc.SplitterDistance = Layout.SplitDefaultDist;
+    }
+    catch { }
+}
+```
+Wired into BuildUI: `Load += (s, e) => ApplySplitLayout(split); Resize += (s, e) => ApplySplitLayout(split);`
+
+Removed prior `SafeSplitterDistance` / `SafeSplitterMinSizes` helpers (consolidated into Layout constants + ApplySplitLayout).
+
+### Section 2 — Text sanitization — DONE (all surfaces)
+**Existing:** `SanitizeDisplay(string)` already exists — strips control chars, zero-width spaces, BOM, object replacement.
+
+**Routed all UI text through it:**
+- `_clipPreview.Text = SanitizeDisplay(clipboardText)` (was already done)
+- `previewBox.Text = SanitizeDisplay(text)` in FolderPickerDialog (was already done)
+- **NEW:** AI Output + Keywords textboxes in CaptureAndSave:
+  ```csharp
+  var aiText = "Title: " + SanitizeDisplay(suggestedTitle) + "\n\n" +
+               SanitizeDisplay(suggestion.ContainsKey("content") ? suggestion["content"] : "");
+  _aiOutputBox.Text = aiText;
+  _keywordsBox.Text = SanitizeDisplay(suggestedTags);
+  ```
+- **NEW:** Activity log `AddEvent` now sanitizes: `var safe = SanitizeDisplay(message); _activityLog.AppendText(safe + "\n");`
+- Title bar text: rendered via `TextRenderer.DrawText` from a sanitized `safeTitle` variable (already done)
+
+### Section 3 — State source-of-truth — DONE
+**Problem:** Three independent update sites for the current folder: `_suggestedFolder` label, `_confidenceBadge` pill, `_folderCombo` dropdown. After CaptureAndSave, the combo was synced via FindStringExact but the label/badge weren't.
+
+**Fix:** Introduced single source-of-truth field + helper:
+```csharp
+private string _currentFolder = "Vault Root";
+private const string RootFolderName = "Vault Root";
+
+void SetCurrentFolder(string folder, bool showConfidenceColor = false)
+{
+    if (string.IsNullOrWhiteSpace(folder)) folder = RootFolderName;
+    _currentFolder = folder;
+    if (_suggestedFolder != null)
+    {
+        _suggestedFolder.Text = "📁  " + folder;
+        _suggestedFolder.ForeColor = showConfidenceColor && folder != RootFolderName
+            ? Theme.FolderHit : (folder == RootFolderName ? Theme.FolderRoot : Theme.Text);
+    }
+    if (_confidenceBadge != null) _confidenceBadge.Text = "";
+    if (_folderCombo != null)
+    {
+        var idx = _folderCombo.FindStringExact(folder);
+        if (idx >= 0) _folderCombo.SelectedIndex = idx;
+    }
+}
+```
+CaptureAndSave now calls `SetCurrentFolder(folder, showConfidenceColor: true)` after classify and `SetCurrentFolder(folder)` after picker — all three UI surfaces updated in one call.
+
+### Section 4 — Custom button styling — DONE
+**Problem:** `FlatStyle.Flat + FlatAppearance` pattern across 5+ buttons (Capture, Save in Settings, Save in FolderPicker, New Folder, Clear log, Cancel). Different BackColor/BorderSize/MouseOverBackColor combos everywhere — no consistent look.
+
+**Fix:** Added two new owner-drawn classes at namespace level:
+```csharp
+class SecondaryButton : Button
+{
+    private bool _hover, _pressed;
+    private int _radius = 6;
+    public Color BaseColor = Theme.Card;
+    public Color HoverColor = Theme.ButtonHover;
+    public Color BorderColor = Theme.Border;
+    // OnPaint draws rounded rect with hover/press states, anti-aliased corners
+    // Replaces FlatStyle.Flat + FlatAppearance
+}
+
+class TabButton : Button
+{
+    // Borderless with hover background and 3px accent underline
+    // Active state detected via ForeColor == Color.White
+}
+```
+
+`FlatBtn()` factory now returns `SecondaryButton` (replaces the old `new Button { FlatStyle = FlatStyle.Flat, ... }`).
+
+Applied SecondaryButton to: clear log button (transparent base), settings Cancel button, FolderPickerDialog newBtn + cancelBtn. Tab buttons are `TabButton` instances.
+
+AccentButton (from prior session) still handles primary actions: Capture Now, Save (Settings), Save (FolderPicker).
+
+### Section 5 — General cleanups — PARTIALLY DONE
+
+**Theme consolidation — DONE:**
+Added `internal static class Theme` at namespace level with all dark-theme color constants (Bg, Surface, Border, Accent, AccentHover, Text, TextDim, Card, TitleBar, LogBg, ComboBg, RecentBg, ButtonHover, CloseHover, LogError, LogOk, LogWarn, LogInfo, FolderRoot, FolderHit). Removed three duplicate color blocks from SettingsForm, FolderPickerDialog, and SnapnoteForm field declarations. Replaced field refs (ClrBg etc) with Theme.Bg etc.
+
+**Layout constants — DONE:**
+Added `internal static class Layout` with all magic numbers: BorderWidth=4, TitleBarHeight=36, PickerTitleH=34, TitleBtnSize=46, SplitPanel1Min=150, SplitPanel2Min=300, SplitDefaultDist=270, ClipPreviewMax=2000, PickerPreviewMax=1000, SuggestionMax=3000, TitleGenMax=4000, TitleMax=40, ActivityLogMax=200, RecentMax=20.
+
+**PromptCreateFolder extraction — IN PROGRESS (COMPILE ERROR INTRODUCED)**
+Last edit changed:
+```csharp
+newFolderBtn.Click += (s, e) => PromptCreateFolder(_folderCombo, VaultPath);
+```
+BUT the `PromptCreateFolder` method has NOT been added to SnapnoteForm yet. **This will cause a compile error on the next build.** The local agent must add this method:
+
+```csharp
+void PromptCreateFolder(ComboBox combo, string vaultPath)
+{
+    string newName = Microsoft.VisualBasic.Interaction.InputBox(
+        "New folder name:", "Create Folder", "", -1, -1);
+    if (string.IsNullOrWhiteSpace(newName)) return;
+    newName = newName.Trim();
+    if (newName.Equals(RootFolderName, StringComparison.OrdinalIgnoreCase))
+    {
+        AddEvent($"Cannot use reserved name '{RootFolderName}'", error: true);
+        return;
+    }
+    string fullPath = Path.Combine(vaultPath, newName);
+    if (Directory.Exists(fullPath))
+    {
+        AddEvent($"Folder already exists: {newName}", warn: true);
+        return;
+    }
+    try
+    {
+        Directory.CreateDirectory(fullPath);
+        combo.Items.Insert(1, newName);  // after "Vault Root"
+        var idx = combo.FindStringExact(newName);
+        if (idx >= 0) combo.SelectedIndex = idx;
+        AddEvent($"Created folder: {newName}", ok: true);
+    }
+    catch (Exception ex)
+    {
+        AddEvent($"Failed to create folder: {ex.Message}", error: true);
+    }
+}
+```
+
+The original inline code (before extraction) lived in FolderPickerDialog's new-folder click handler and possibly in the main form's left-panel new-folder button. The signature `PromptCreateFolder(ComboBox combo, string vaultPath)` matches the click handler call.
+
+### Remaining cleanup tasks (in order)
+
+1. **ADD `PromptCreateFolder` method** to SnapnoteForm class (see code above). This is the only blocker preventing compilation.
+
+2. **Remove dead code in DarkCombo** — there's a `parentForm` block that does nothing useful. Search for "parentForm" inside `class DarkCombo` and delete the unused logic.
+
+3. **Replace remaining `Color.FromArgb(24, 24, 38)` literals** in `DrawTitleBar` and `FolderPickerDialog` title bar with `Theme.TitleBar`. Search for "24, 24, 38" in snapnote.cs.
+
+4. **Replace remaining `Color.FromArgb(35, 35, 55)` literals** with `Theme.ComboBg`. Search for "35, 35, 55".
+
+5. **Replace remaining `Color.FromArgb(18, 18, 30)`** in activity log with `Theme.LogBg`. Search for "18, 18, 30".
+
+6. **Replace remaining `Color.FromArgb(38, 38, 58)`** in recent list with `Theme.RecentBg`. Search for "38, 38, 58".
+
+7. **FolderPickerDialog "Vault Root" string literals** — there are 5 instances of the literal "Vault Root" inside FolderPickerDialog. Pass `RootFolderName` constant via constructor or accept it as a parameter:
+   ```csharp
+   public FolderPickerDialog(string initialFolder, string vaultPath, string rootFolderName = "Vault Root")
+   ```
+   Then replace `"Vault Root"` with `rootFolderName` inside the dialog.
+
+8. **Build verification** — run from `windows/`:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File build-snapnote.ps1
+   ```
+   Expected output: snapnote.exe in `windows/dist/`. If ExecutionPolicy Bypass is denied, ask user to run it manually.
+
+9. **Commit the refactor** as a single commit:
+   ```bash
+   git add windows/snapnote.cs windows/build-snapnote.ps1
+   git commit -m "refactor(windows): code review pass — theme/layout constants, owner-drawn buttons, state source-of-truth, sanitization routing"
+   ```
+
+### Code patterns for reference
+
+**SecondaryButton usage:**
+```csharp
+var cancelBtn = new SecondaryButton { Text = "Cancel", Width = 100, Height = 36 };
+cancelBtn.Click += (s, e) => DialogResult = DialogResult.Cancel;
+```
+
+**AccentButton usage (unchanged from prior session):**
+```csharp
+var saveBtn = new AccentButton { Text = "Save", Width = 100, Height = 36 };
+```
+
+**SetCurrentFolder usage:**
+```csharp
+SetCurrentFolder(classifiedFolder, showConfidenceColor: true);  // after classify (green pill)
+SetCurrentFolder(userPickedFolder);                             // after picker
+```
+
+**SanitizeDisplay usage:**
+```csharp
+control.Text = SanitizeDisplay(rawText);
+activityLog.AppendText(SanitizeDisplay(message) + "\n");
+```
+
+### Files touched in this refactor
+- `windows/snapnote.cs` (only file)
+- `windows/build-snapnote.ps1` (added /reference:Microsoft.VisualBasic.dll — committed in 3833ce9)
+
+### Files NOT touched (per user constraint)
+- AI classification logic (Classify method) — unchanged
+- Ollama integration (CallAI, GetAISuggestions, GenerateTitle) — unchanged
+- File-save logic (SaveToFile) — unchanged
+- Hotkey daemon (RegisterHotkey, HotkeyListener) — unchanged
+## 2026-07-05: Final refactor cleanup + build verification
+
+1. Layout -> Sizing rename - Layout class conflicted with Control.Layout event. Renamed all references to Sizing.
+
+2. Inline out var fix - Changed `out string folder, out double confidence` to separate declarations for .NET 4.x compatibility.
+
+3. RootFolderName/PromptCreateFolder made internal for access from FolderPickerDialog class.
+
+4. Build verified: 70144 bytes. SHA256: 32F39386D0D3F4C1EC54DDDEEA7F1AD8D081217A216AEBBA0EA46FF03F481933
+
+All 9 remaining refactor tasks are COMPLETE.
