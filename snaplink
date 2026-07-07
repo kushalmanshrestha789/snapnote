@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+import os
+import sys
+import json
+import re
+import urllib.request
+
+# Stop words to filter out of title keywords
+STOP_WORDS = {
+    "and", "or", "the", "a", "of", "in", "to", "for", "with", "is", "are", 
+    "what", "how", "why", "that", "this", "these", "those", "an", "on", "at", "by"
+}
+
+def clean_content(text):
+    # Remove frontmatter block to search main body
+    text = re.sub(r"^---[\s\S]*?---", "", text)
+    return text
+
+def extract_title_and_keywords(file_path):
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+    except Exception as e:
+        print(f"Error reading file {file_path}: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    # Search for H1 title
+    title_match = re.search(r"^#\s+(.+)$", content, re.MULTILINE)
+    if title_match:
+        title = title_match.group(1).strip()
+    else:
+        title = os.path.splitext(os.path.basename(file_path))[0]
+
+    # Clean title to get keywords
+    words = re.findall(r"\b[a-zA-Z0-9_-]{3,}\b", title.lower())
+    keywords = [w for w in words if w not in STOP_WORDS]
+    
+    return title, keywords, content
+
+def find_candidates(vault_path, current_file_path, keywords):
+    candidates = []
+    
+    for root, dirs, files in os.walk(vault_path):
+        # Skip hidden directories like .git
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for file in files:
+            if not file.endswith(".md"):
+                continue
+            
+            full_path = os.path.join(root, file)
+            if os.path.abspath(full_path) == os.path.abspath(current_file_path):
+                continue
+            
+            # Count keyword matches in filename and content
+            score = 0
+            filename_lower = file.lower()
+            for kw in keywords:
+                if kw in filename_lower:
+                    score += 5  # Higher weight for filename match
+            
+            try:
+                with open(full_path, "r", encoding="utf-8") as f:
+                    file_content = f.read()
+                
+                # Scan headings (H1-H6)
+                headings = re.findall(r"^#{1,6}\s+(.+)$", file_content, re.MULTILINE)
+                for heading in headings:
+                    heading_lower = heading.lower()
+                    for kw in keywords:
+                        if kw in heading_lower:
+                            score += 3  # Higher weight for heading match
+                
+                file_content_lower = file_content.lower()
+                for kw in keywords:
+                    if kw in file_content_lower:
+                        score += 1
+            except:
+                continue
+            
+            if score > 0:
+                candidates.append((full_path, score))
+                
+    # Sort candidates by score descending
+    candidates.sort(key=lambda x: x[1], reverse=True)
+    return [c[0] for c in candidates[:3]]  # Top 3 candidates
+
+def call_ollama(prompt, api_url, model, api_keys):
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+        "format": "json"
+    }
+    data = json.dumps(payload).encode("utf-8")
+    
+    for key in api_keys:
+        if not key or key == "YOUR_OLLAMA_CLOUD_API_KEY_HERE":
+            continue
+        try:
+            req = urllib.request.Request(
+                api_url,
+                data=data,
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "Content-Type": "application/json"
+                },
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=30) as response:
+                resp_data = json.loads(response.read().decode("utf-8"))
+                content_str = resp_data["message"]["content"]
+                result = json.loads(content_str)
+                return result
+        except Exception:
+            continue
+    return None
+
+def main():
+    if len(sys.argv) < 2:
+        print("Usage: snaplink <path_to_note>", file=sys.stderr)
+        sys.exit(1)
+        
+    note_path = os.path.abspath(sys.argv[1])
+    if not os.path.exists(note_path):
+        print(f"Error: File {note_path} not found.", file=sys.stderr)
+        sys.exit(1)
+        
+    # Resolve config
+    home = os.path.expanduser("~")
+    config_file = os.path.join(home, ".config", "snapnote", "config.json")
+    if not os.path.exists(config_file):
+        # Fallback to local config path if user profile structure is different
+        user_profile = os.environ.get("USERPROFILE")
+        if user_profile:
+            config_file = os.path.join(user_profile, ".config", "snapnote", "config.json")
+            
+    if not os.path.exists(config_file):
+        print(f"Error: Config file not found at {config_file}", file=sys.stderr)
+        sys.exit(1)
+        
+    try:
+        with open(config_file, "r", encoding="utf-8") as f:
+            config = json.load(f)
+    except Exception as e:
+        print(f"Error parsing config: {e}", file=sys.stderr)
+        sys.exit(1)
+        
+    api_url = config.get("api_url")
+    model = config.get("model")
+    api_keys = config.get("api_keys", [])
+    
+    # Dynamically resolve vault path from note path
+    parts = note_path.split(os.sep)
+    if "snapnotes" in parts:
+        idx = parts.index("snapnotes")
+        vault_path = os.sep.join(parts[:idx+1])
+    else:
+        # Fallback
+        vault_path = os.path.join(home, "Work", "personal_notes", "snapnotes")
+        if not os.path.exists(vault_path) and os.environ.get("USERPROFILE"):
+            vault_path = os.path.join(os.environ.get("USERPROFILE"), "Work", "personal_notes", "snapnotes")
+
+    # Extract info from current note
+    title, keywords, content = extract_title_and_keywords(note_path)
+    if not keywords:
+        print("No keywords extracted from note title. Skipping link generation.")
+        sys.exit(0)
+        
+    # Find overlapping notes
+    candidates = find_candidates(vault_path, note_path, keywords)
+    if not candidates:
+        print("No related notes found in the vault.")
+        sys.exit(0)
+        
+    print(f"Found {len(candidates)} candidate notes. Comparing...")
+    
+    related_notes = []
+    contradictions = []
+    
+    cleaned_current = clean_content(content)
+    
+    for cand in candidates:
+        cand_title = os.path.splitext(os.path.basename(cand))[0]
+        try:
+            with open(cand, "r", encoding="utf-8") as f:
+                cand_content = f.read()
+        except:
+            continue
+            
+        cleaned_cand = clean_content(cand_content)
+        
+        prompt = f"""You are a high-precision educational architect. Your task is to compare a new note with an existing note from a study vault and determine their relationship.
+
+NEW NOTE CONTENT:
+{cleaned_current}
+
+EXISTING NOTE CONTENT:
+{cleaned_cand}
+
+Analyze the relationship between the two notes. Check if:
+1. They are topically related.
+2. They contradict or conflict with each other (e.g. they state different values, formulas, definitions, or disagree on a fact).
+
+Output ONLY a JSON object with these keys:
+- 'is_related': true if the notes are topically related, false otherwise.
+- 'has_contradiction': true if there is a contradiction/disagreement between the notes, false otherwise.
+- 'explanation': If there is a contradiction, explain what the conflict is. If they are related but don't contradict, briefly summarize in one short sentence how they relate/expand on each other. If not related, leave this empty.
+
+Do not include any conversational filler, markdown formatting, or HTML. Output only the raw JSON.
+"""
+        
+        res = call_ollama(prompt, api_url, model, api_keys)
+        if not res:
+            continue
+            
+        if res.get("is_related"):
+            exp = res.get("explanation", "").strip()
+            if res.get("has_contradiction"):
+                contradictions.append((cand_title, exp))
+            else:
+                related_notes.append((cand_title, exp))
+
+    # Append to the original note file if we found anything
+    if related_notes or contradictions:
+        try:
+            with open(note_path, "r", encoding="utf-8") as f:
+                orig_text = f.read()
+                
+            # Strip existing Related Notes and Conflicts sections to avoid duplicates
+            orig_text = re.sub(r"\n\n## Related Notes[\s\S]*?(?=\n\n## Possibly|$)", "", orig_text)
+            orig_text = re.sub(r"\n\n## Possibly conflicts with[\s\S]*?$", "", orig_text)
+            
+            append_text = ""
+            if related_notes:
+                append_text += "\n\n## Related Notes\n"
+                for t, e in related_notes:
+                    append_text += f"- [[{t}]]: {e}\n"
+                    
+            if contradictions:
+                append_text += "\n\n## Possibly conflicts with\n"
+                for t, e in contradictions:
+                    append_text += f"- [[{t}]]: {e}\n"
+                    
+            # Write back
+            with open(note_path, "w", encoding="utf-8") as f:
+                f.write(orig_text.rstrip() + append_text)
+                
+            print("Successfully appended related notes and contradictions.")
+        except Exception as e:
+            print(f"Error appending links/contradictions: {e}", file=sys.stderr)
+            sys.exit(1)
+    else:
+        print("No active relationships or conflicts detected by AI.")
+
+if __name__ == "__main__":
+    main()

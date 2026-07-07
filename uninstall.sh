@@ -64,7 +64,7 @@ fi
 
 # ---- Step 3: remove the ~/.local/bin symlinks (only if they point into $REPO) ----
 banner "3/4 — remove ~/.local/bin symlinks"
-LINK_NAMES=(snapnote snapclassify snapformat snapnote-daemon classifier_prompt.txt)
+LINK_NAMES=(snapnote snapclassify snapformat snapnote-daemon snapnote-cards snapnote-cards-ui snapnote-quiz snapnote-voice snaplink snapnote-dashboard classifier_prompt.txt)
 for name in "${LINK_NAMES[@]}"; do
     link="$BIN_DIR/$name"
     if [ -L "$link" ]; then

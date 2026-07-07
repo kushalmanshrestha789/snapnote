@@ -112,6 +112,8 @@ These three things are the same on Linux and Windows. They are what let a user k
 | Classifier | `snapclassify` | `snapclassify.ps1` |
 | Formatter | `snapformat` | `snapformat.ps1` |
 | Watcher | `snapnote-daemon` (systemd --user) | `snapnote-watcher.ps1` (Task Scheduler `SnapnoteWatcher`) |
+| Anki card generator | `snapnote-cards` | `snapnote-cards.ps1` |
+| Study Dashboard | `snapnote-dashboard` | `snapnote-dashboard.ps1` |
 | Hotkey | Hyprland binding | `hotkey.ahk` (AutoHotkey v2) |
 | Folder picker | `zenity` | WinForms `Form` |
 | Real config | `~/.config/snapnote/config.json` | `%USERPROFILE%\.config\snapnote\config.json` |

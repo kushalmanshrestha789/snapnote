@@ -27,6 +27,7 @@
 ;   so the user knows what went wrong instead of seeing nothing happen.
 
 scriptPath := A_ScriptDir "\snapnote.ps1"
+cardsScriptPath := A_ScriptDir "\snapnote-cards-ui.ps1"
 
 !y:: {
     ; --- 1. Validate the target script exists ---
@@ -57,3 +58,89 @@ scriptPath := A_ScriptDir "\snapnote.ps1"
              "snapnote — launch error", 16)
     }
 }
+
+!k:: {
+    ; --- 1. Validate the target script exists ---
+    if !FileExist(cardsScriptPath) {
+        MsgBox("snapnote: snapnote-cards-ui.ps1 not found at`n"
+             . cardsScriptPath
+             . "`n`n"
+             . "Re-run windows/install.ps1 to install it.",
+             "snapnote — missing script", 16)
+        return
+    }
+
+    ; --- 2. Visual feedback that the hotkey fired ---
+    ToolTip "snapnote: opening card generator…"
+    SetTimer () => ToolTip(), -1500   ; negative period = run once, auto-delete
+
+    ; --- 3. Launch the PowerShell script hidden ---
+    try {
+        cmd := Format('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{1}"', cardsScriptPath)
+        Run cmd, , "Hide"
+    } catch as e {
+        MsgBox("snapnote: failed to launch PowerShell`n`n"
+             . "Error: " e.Message "`n`n"
+             . "Tried: " cmd,
+             "snapnote — launch error", 16)
+    }
+}
+
+quizScriptPath := A_ScriptDir "\snapnote-quiz.ps1"
+
+!+t:: {
+    ; --- 1. Validate the target script exists ---
+    if !FileExist(quizScriptPath) {
+        MsgBox("snapnote: snapnote-quiz.ps1 not found at`n"
+             . quizScriptPath
+             . "`n`n"
+             . "Re-run windows/install.ps1 to install it.",
+             "snapnote — missing script", 16)
+        return
+    }
+
+    ; --- 2. Visual feedback ---
+    ToolTip "snapnote: starting self-quiz..."
+    SetTimer () => ToolTip(), -1500
+
+    ; --- 3. Launch the PowerShell script ---
+    try {
+        cmd := Format('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{1}"', quizScriptPath)
+        Run cmd
+    } catch as e {
+        MsgBox("snapnote: failed to launch PowerShell`n`n"
+             . "Error: " e.Message "`n`n"
+             . "Tried: " cmd,
+             "snapnote — launch error", 16)
+    }
+}
+
+voiceScriptPath := A_ScriptDir "\snapnote-voice.ps1"
+
+!v:: {
+    ; --- 1. Validate the target script exists ---
+    if !FileExist(voiceScriptPath) {
+        MsgBox("snapnote: snapnote-voice.ps1 not found at`n"
+             . voiceScriptPath
+             . "`n`n"
+             . "Re-run windows/install.ps1 to install it.",
+             "snapnote — missing script", 16)
+         return
+    }
+
+    ; --- 2. Visual feedback ---
+    ToolTip "snapnote: starting voice capture..."
+    SetTimer () => ToolTip(), -1500
+
+    ; --- 3. Launch the PowerShell script ---
+    try {
+        cmd := Format('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{1}"', voiceScriptPath)
+        Run cmd, , "Hide"
+    } catch as e {
+        MsgBox("snapnote: failed to launch PowerShell`n`n"
+             . "Error: " e.Message "`n`n"
+             . "Tried: " cmd,
+             "snapnote — launch error", 16)
+    }
+}
+

@@ -1,0 +1,202 @@
+#!/bin/bash
+# snapnote-quiz: Interactive "Teach It Back" active recall self-quiz mode using Zenity.
+
+# --- Configuration ---
+CONFIG_FILE="$HOME/.config/snapnote/config.json"
+VAULT_FOLDER="$HOME/Work/personal_notes"
+SNAPNOTES_DIR="snapnotes"
+VAULT_PATH="$VAULT_FOLDER/$SNAPNOTES_DIR"
+QUIZZED_DIR="$VAULT_PATH/_quizzed"
+
+if [ ! -d "$VAULT_PATH" ]; then
+    echo "Error: Vault path $VAULT_PATH not found."
+    exit 1
+fi
+
+# Find all atomic notes (exclude special files/folders starting with _)
+mapfile -t FILES < <(find "$VAULT_PATH" -type f -name "*.md" -not -path "*/_*" -print0 | xargs -0 grep -l '^status: atomic')
+
+NUM_FILES=${#FILES[@]}
+if [ "$NUM_FILES" -eq 0 ]; then
+    zenity --error --title="Snapnote Quiz" --text="No formatted atomic notes found to quiz on. Capture some notes first!" --width=350 2>/dev/null
+    exit 1
+fi
+
+# Speak helper using local Piper TTS
+speak_text() {
+    local text="$1"
+    # Check if Smart Piper Server on port 8082 is running, if so, use it
+    if curl -s --connect-timeout 2 http://localhost:8082/health >/dev/null; then
+        curl -s -m 5 -X POST -H "Content-Type: application/json" \
+            -d "$(jq -n --arg text "$text" --arg slot "quiz" '{text: $text, slot: $slot}')" \
+            http://localhost:8082/ >/dev/null 2>&1 &
+    else
+        # Fallback: if piper exists, run it directly and play it
+        if [ -f "/opt/piper-tts/piper" ]; then
+            (
+                local tmp_wav="/tmp/quiz-speak-$RANDOM.wav"
+                /opt/piper-tts/piper --model "$HOME/.local/share/piper/en_US-lessac-medium.onnx" --output_file "$tmp_wav" <<< "$text" >/dev/null 2>&1
+                if command -v pw-play >/dev/null 2>&1; then
+                    pw-play "$tmp_wav" >/dev/null 2>&1
+                elif command -v aplay >/dev/null 2>&1; then
+                    aplay "$tmp_wav" >/dev/null 2>&1
+                fi
+                rm -f "$tmp_wav"
+            ) &
+        elif command -v piper >/dev/null 2>&1; then
+            (
+                local tmp_wav="/tmp/quiz-speak-$RANDOM.wav"
+                piper --model "$HOME/.local/share/piper/en_US-lessac-medium.onnx" --output_file "$tmp_wav" <<< "$text" >/dev/null 2>&1
+                if command -v pw-play >/dev/null 2>&1; then
+                    pw-play "$tmp_wav" >/dev/null 2>&1
+                elif command -v aplay >/dev/null 2>&1; then
+                    aplay "$tmp_wav" >/dev/null 2>&1
+                fi
+                rm -f "$tmp_wav"
+            ) &
+        fi
+    fi
+}
+
+# Pick a random note
+RANDOM_IDX=$((RANDOM % NUM_FILES))
+RANDOM_FILE="${FILES[$RANDOM_IDX]}"
+NOTE_NAME=$(basename "$RANDOM_FILE" .md)
+
+# Read note content
+CONTENT=$(cat "$RANDOM_FILE")
+NOTE_TITLE=$(echo "$CONTENT" | grep -m 1 "^# " | sed 's/^# //')
+if [ -z "$NOTE_TITLE" ]; then
+    NOTE_TITLE="$NOTE_NAME"
+fi
+
+# Speak the prompt
+speak_text "Concept: $NOTE_TITLE. Teach back this concept."
+
+# Multi-line user input using Zenity --text-info --editable
+USER_ANSWER=$(echo "Explain the concept of '$NOTE_TITLE' here..." | zenity --text-info \
+    --editable \
+    --title="Snapnote Quiz: $NOTE_TITLE" \
+    --text="Teach back this concept. Describe its definition, formulas, rules, or details:" \
+    --width=550 --height=400 2>/dev/null)
+
+if [ -z "$USER_ANSWER" ] || [ "$USER_ANSWER" = "Explain the concept of '$NOTE_TITLE' here..." ]; then
+    exit 0
+fi
+
+# Show progress dialog
+(
+    echo "10" ; echo "# Sending your answer to Ollama for evaluation..."
+    sleep 0.5
+) | zenity --progress --title="Snapnote Quiz" --text="Evaluating..." --percentage=0 --auto-close --pulsate 2>/dev/null &
+PROGRESS_PID=$!
+
+# Load config for API keys
+if [ ! -f "$CONFIG_FILE" ]; then
+    kill $PROGRESS_PID 2>/dev/null
+    zenity --error --title="Snapnote Quiz" --text="Config file not found!" 2>/dev/null
+    exit 1
+fi
+
+API_URL=$(jq -r '.api_url' "$CONFIG_FILE")
+MODEL=$(jq -r '.model' "$CONFIG_FILE")
+mapfile -t API_KEYS < <(jq -r '.api_keys[]' "$CONFIG_FILE")
+
+PROMPT="You are a high-precision educational tutor. Rate the user's explanation of the concept compared to the canonical note content.
+
+CANONICAL NOTE CONTENT:
+$CONTENT
+
+USER'S EXPLANATION:
+$USER_ANSWER
+
+Rate the user's explanation from 1 to 10 (where 10 is completely correct and covers all details, and 1 is completely wrong/blank).
+Identify specific gaps or inaccuracies in the user's answer compared to the canonical note.
+Provide brief, helpful feedback.
+
+Output ONLY a valid JSON object with these keys:
+- 'score': an integer (1 to 10)
+- 'feedback': a short string of general feedback
+- 'gaps': a JSON array of strings identifying specific missing details or mistakes
+
+Do not include any conversational filler, markdown formatting, or HTML. Output only raw JSON."
+
+TMP_RESP=$(mktemp)
+SUCCESS=false
+AI_JSON=""
+
+for KEY in "${API_KEYS[@]}"; do
+    if [ -z "$KEY" ] || [ "$KEY" = "YOUR_OLLAMA_CLOUD_API_KEY_HERE" ]; then
+        continue
+    fi
+
+    RESPONSE_FULL=$(curl -s -m 45 -w "\n%{http_code}" -X POST "$API_URL" \
+        -H "Authorization: Bearer $KEY" \
+        -H "Content-Type: application/json" \
+        -d "$(jq -n --arg model "$MODEL" --arg prompt "$PROMPT" \
+            '{model: $model, messages: [{role: "user", content: $prompt}], stream: false, format: "json"}')")
+
+    HTTP_STATUS=$(echo "$RESPONSE_FULL" | tail -n 1)
+    echo "$RESPONSE_FULL" | sed '$d' > "$TMP_RESP"
+
+    if [ "$HTTP_STATUS" -eq 200 ]; then
+        AI_JSON=$(jq -r '.message.content' "$TMP_RESP" 2>/dev/null)
+        if echo "$AI_JSON" | jq -e '.score' >/dev/null 2>&1; then
+            SUCCESS=true
+            break
+        fi
+    fi
+done
+
+rm -f "$TMP_RESP"
+kill $PROGRESS_PID 2>/dev/null
+
+if [ "$SUCCESS" = "false" ]; then
+    zenity --error --title="Snapnote Quiz" --text="Evaluation failed. AI endpoint was unreachable or timed out." --width=300 2>/dev/null
+    exit 1
+fi
+
+SCORE=$(echo "$AI_JSON" | jq -r '.score')
+FEEDBACK=$(echo "$AI_JSON" | jq -r '.feedback')
+mapfile -t GAPS < <(echo "$AI_JSON" | jq -r '.gaps[]')
+
+# Formulate gaps text
+GAPS_TEXT=""
+if [ ${#GAPS[@]} -eq 0 ]; then
+    GAPS_TEXT="• No major gaps identified! Exceptional job."
+else
+    for gap in "${GAPS[@]}"; do
+        GAPS_TEXT="$GAPS_TEXT• $gap\n"
+    done
+fi
+
+# Display results
+speak_text "You scored $SCORE out of 10. $FEEDBACK"
+zenity --info --title="Quiz Results: Score $SCORE/10" \
+    --text="Concept: $NOTE_TITLE\n\nScore: $SCORE/10\n\nFeedback: $FEEDBACK\n\nIdentified Gaps:\n$GAPS_TEXT" \
+    --width=480 2>/dev/null
+
+# Log the quiz attempt
+mkdir -p "$QUIZZED_DIR"
+LOG_FILE="$QUIZZED_DIR/$(date +"%Y-%m-%d-%H%M%S")-$NOTE_NAME.md"
+
+cat <<EOF > "$LOG_FILE"
+---
+quiz_date: $(date +"%Y-%m-%d %H:%M")
+note: "[[$NOTE_TITLE]]"
+score: $SCORE
+---
+# Quiz Attempt: [[$NOTE_TITLE]]
+
+## User Explanation
+$USER_ANSWER
+
+## AI Feedback
+* **Score**: $SCORE/10
+* **Feedback**: $FEEDBACK
+
+### Identified Gaps
+$(for g in "${GAPS[@]}"; do echo "- $g"; done)
+EOF
+
+echo "Quiz attempt logged to $LOG_FILE"

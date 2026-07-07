@@ -43,7 +43,7 @@ if ($newPath -ne $userPath) {
 # 4. Optionally remove the scripts (but keep config + vault)
 $remove = Read-Host "Remove installed scripts from $binDir? (y/N)"
 if ($remove -eq "y" -or $remove -eq "Y") {
-    $scripts = @("snapnote.ps1", "snapclassify.ps1", "snapformat.ps1", "snapnote-watcher.ps1", "hotkey.ahk", "snapnote-hotkey.exe", "classifier_prompt.txt")
+    $scripts = @("snapnote.ps1", "snapclassify.ps1", "snapformat.ps1", "snapnote-watcher.ps1", "snapnote-cards.ps1", "snapnote-cards-ui.ps1", "snapnote-quiz.ps1", "snapnote-voice.ps1", "snaplink", "hotkey.ahk", "snapnote-hotkey.exe", "classifier_prompt.txt", "cards_preview_template.html", "snapnote-dashboard", "snapnote-dashboard.ps1")
     foreach ($s in $scripts) {
         $p = Join-Path $binDir $s
         if (Test-Path $p) {

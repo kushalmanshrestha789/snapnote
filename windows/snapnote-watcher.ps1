@@ -70,8 +70,13 @@ $handler = {
         Write-Host "Detected raw note: $fp. Formatting..."
         try {
             & $script:snapformatScript $fp
+            
+            # Automatically generate Anki cards
+            Write-Host "Generating Anki cards for $fp..."
+            $cardsScript = Join-Path $PSScriptRoot "snapnote-cards.ps1"
+            & $cardsScript $fp "-NoPreview"
         } catch {
-            Write-Warning "Formatting failed for $fp`: $_"
+            Write-Warning "Formatting or card generation failed for $fp`: $_"
         }
         Write-Host "Finished formatting $fp."
     }

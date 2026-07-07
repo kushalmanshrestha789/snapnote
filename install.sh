@@ -101,7 +101,7 @@ done
 
 # ---- Step 3: symlink the scripts + classifier prompt ----
 banner "3/8 — symlink scripts under $BIN_DIR"
-LINK_NAMES=(snapnote snapclassify snapformat snapnote-daemon classifier_prompt.txt)
+LINK_NAMES=(snapnote snapclassify snapformat snapnote-daemon snapnote-cards snapnote-cards-ui snapnote-quiz snapnote-voice snaplink snapnote-dashboard classifier_prompt.txt)
 for name in "${LINK_NAMES[@]}"; do
     src="$REPO/$name"
     link="$BIN_DIR/$name"
@@ -166,10 +166,14 @@ fi
 # ---- Step 8: print the Hyprland binding line + day-to-day commands ----
 banner "8/8 — finish"
 printf "\n"
-printf "%sAdd this line to %s%s/.config/hypr/bindings.conf%s:%s\n" \
+printf "%sAdd these lines to %s%s/.config/hypr/bindings.conf%s:%s\n" \
     "$C_YELLOW" "$C_YELLOW" "$HOME" "$C_RESET" "$C_RESET"
 printf "\n"
 printf "    %sbind%s = ALT, Y, exec, %s%s/.local/bin/snapnote%s\n" \
+    "$C_GREEN" "$C_RESET" "$C_CYAN" "$HOME" "$C_RESET"
+printf "    %sbind%s = ALT_SHIFT, T, exec, %s%s/.local/bin/snapnote-quiz%s\n" \
+    "$C_GREEN" "$C_RESET" "$C_CYAN" "$HOME" "$C_RESET"
+printf "    %sbind%s = ALT, V, exec, %s%s/.local/bin/snapnote-voice%s\n" \
     "$C_GREEN" "$C_RESET" "$C_CYAN" "$HOME" "$C_RESET"
 printf "\n"
 printf "Then reload Hyprland with: %shyprctl reload%s\n" "$C_CYAN" "$C_RESET"

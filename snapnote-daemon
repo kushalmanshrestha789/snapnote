@@ -25,6 +25,14 @@ do
             # Call the snapformat tool with the absolute path
             "$HOME/.local/bin/snapformat" "$FILE_PATH"
             echo "Finished formatting $FILE_PATH."
+
+            # Automatically generate Anki cards
+            echo "Generating Anki cards for $FILE_PATH..."
+            CARDS_OUT=$("$HOME/.local/bin/snapnote-cards" "$FILE_PATH" 2>&1)
+            CARDS_COUNT=$(echo "$CARDS_OUT" | grep -oE "Successfully generated [0-9]+ cards" | awk '{print $3}')
+            if [ -n "$CARDS_COUNT" ] && [ "$CARDS_COUNT" -gt 0 ]; then
+                notify-send "Snapnote Anki Cards" "Automatically generated $CARDS_COUNT flashcards for: $(basename "$FILE_PATH" .md)"
+            fi
         fi
     fi
 done

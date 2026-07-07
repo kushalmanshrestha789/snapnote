@@ -1,0 +1,1718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snapnote Flashcard Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #0b0f17;
+            --sidebar-bg: rgba(22, 28, 45, 0.45);
+            --panel-bg: rgba(20, 26, 40, 0.55);
+            --card-front-bg: rgba(26, 33, 50, 0.7);
+            --card-back-bg: rgba(20, 42, 70, 0.75);
+            --primary-gradient: linear-gradient(135deg, #7c3aed, #3b82f6);
+            --primary-color: #6366f1;
+            --success-color: #10b981;
+            --danger-color: #ef4444;
+            --warning-color: #f59e0b;
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+            --border-color: rgba(255, 255, 255, 0.07);
+            --shadow-color: rgba(0, 0, 0, 0.5);
+            --glow-color: rgba(99, 102, 241, 0.2);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(124, 58, 237, 0.15) 0px, transparent 40%),
+                radial-gradient(at 100% 100%, rgba(59, 130, 246, 0.12) 0px, transparent 45%);
+            overflow-x: hidden;
+        }
+
+        /* Sidebar styling */
+        .sidebar {
+            width: 320px;
+            background: var(--sidebar-bg);
+            border-right: 1px solid var(--border-color);
+            backdrop-filter: blur(25px);
+            -webkit-backdrop-filter: blur(25px);
+            padding: 2rem 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+            height: 100vh;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        .logo-area {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .logo-area svg {
+            color: var(--primary-color);
+            filter: drop-shadow(0 0 8px var(--glow-color));
+        }
+
+        .logo-area h1 {
+            font-size: 1.4rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #ffffff 40%, #c7d2fe 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: -0.02em;
+        }
+
+        /* Stats Panel */
+        .stats-panel {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.03);
+            border-radius: 16px;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .stats-title {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            font-weight: 700;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 0.75rem;
+        }
+
+        .stat-card {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+            padding: 0.75rem;
+            border-radius: 10px;
+            text-align: center;
+        }
+
+        .stat-val {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: #fff;
+        }
+
+        .stat-val.mastered { color: var(--success-color); }
+        .stat-val.review { color: var(--danger-color); }
+
+        .stat-lbl {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            margin-top: 0.15rem;
+        }
+
+        .progress-box {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+        }
+
+        .progress-text {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        .progress-bar {
+            height: 6px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--primary-gradient);
+            width: 0%;
+            transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            box-shadow: 0 0 8px rgba(99, 102, 241, 0.5);
+        }
+
+        /* Search & Filters */
+        .filter-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            flex-grow: 1;
+            overflow-y: auto;
+        }
+
+        .search-box {
+            position: relative;
+        }
+
+        .search-box input {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-color);
+            color: #fff;
+            padding: 0.65rem 1rem 0.65rem 2.25rem;
+            border-radius: 12px;
+            font-family: inherit;
+            font-size: 0.88rem;
+            outline: none;
+            transition: all 0.2s;
+        }
+
+        .search-box input:focus {
+            border-color: rgba(99, 102, 241, 0.5);
+            background: rgba(255, 255, 255, 0.07);
+            box-shadow: 0 0 10px rgba(99, 102, 241, 0.15);
+        }
+
+        .search-box svg {
+            position: absolute;
+            left: 0.8rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+        }
+
+        .tags-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+            max-height: 140px;
+            overflow-y: auto;
+            padding-right: 0.25rem;
+        }
+
+        .tag-pill {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            color: var(--text-muted);
+            padding: 0.2rem 0.55rem;
+            border-radius: 8px;
+            font-size: 0.72rem;
+            cursor: pointer;
+            transition: all 0.15s;
+            font-weight: 500;
+        }
+
+        .tag-pill:hover {
+            background: rgba(99, 102, 241, 0.1);
+            color: #c7d2fe;
+            border-color: rgba(99, 102, 241, 0.25);
+        }
+
+        .tag-pill.active {
+            background: rgba(99, 102, 241, 0.2);
+            color: #fff;
+            border-color: rgba(99, 102, 241, 0.5);
+            box-shadow: 0 0 8px rgba(99, 102, 241, 0.2);
+        }
+
+        /* Action Buttons */
+        .actions-box {
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+            border-top: 1px solid var(--border-color);
+            padding-top: 1rem;
+        }
+
+        .btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 0.65rem 1rem;
+            border-radius: 12px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.88rem;
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            user-select: none;
+            outline: none;
+        }
+
+        .btn:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: rgba(255, 255, 255, 0.15);
+            transform: translateY(-1px);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn-primary {
+            background: var(--primary-gradient);
+            border: none;
+            color: #fff;
+            box-shadow: 0 4px 14px rgba(99, 102, 241, 0.25);
+        }
+
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #6d28d9, #2563eb);
+            box-shadow: 0 6px 20px rgba(99, 102, 241, 0.4);
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg, #10b981, #059669);
+            border: none;
+            color: #fff;
+            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.2);
+        }
+
+        .btn-success:hover {
+            background: linear-gradient(135deg, #059669, #047857);
+            box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
+        }
+
+        .btn-menu {
+            justify-content: flex-start;
+            border: 1px solid transparent;
+            background: transparent;
+            color: var(--text-muted);
+            padding: 0.55rem 0.8rem;
+        }
+
+        .btn-menu:hover {
+            background: rgba(255, 255, 255, 0.03);
+            border-color: var(--border-color);
+            color: #fff;
+        }
+
+        .btn-menu.active {
+            background: rgba(99, 102, 241, 0.08);
+            border-color: rgba(99, 102, 241, 0.25);
+            color: #fff;
+        }
+
+        .sync-badge {
+            margin-left: auto;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: var(--success-color);
+            box-shadow: 0 0 6px var(--success-color);
+        }
+
+        .sync-badge.dirty {
+            background-color: var(--warning-color);
+            box-shadow: 0 0 6px var(--warning-color);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.6; }
+            50% { opacity: 1; }
+            100% { opacity: 0.6; }
+        }
+
+        /* Workspace Layout */
+        .workspace {
+            flex-grow: 1;
+            padding: 2.5rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            height: 100vh;
+            overflow-y: auto;
+            gap: 1.5rem;
+        }
+
+        /* View Mode Sections */
+        .view-section {
+            width: 100%;
+            max-width: 800px;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            animation: fadeIn 0.4s ease;
+        }
+
+        .view-section.active {
+            display: flex;
+        }
+
+        /* Slide Mode card stage */
+        .stage {
+            perspective: 1200px;
+            width: 100%;
+            max-width: 620px;
+            height: 380px;
+            margin-bottom: 1.5rem;
+        }
+
+        .flashcard {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+            cursor: pointer;
+        }
+
+        .flashcard.flipped {
+            transform: rotateY(180deg);
+        }
+
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            border-radius: 24px;
+            padding: 2.2rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 20px 40px -15px var(--shadow-color);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+        }
+
+        .card-front {
+            background: var(--card-front-bg);
+            background-image: radial-gradient(circle at 100% 0%, rgba(99, 102, 241, 0.06) 0%, transparent 40%);
+            border-color: rgba(255, 255, 255, 0.08);
+        }
+
+        .card-front:hover {
+            border-color: rgba(99, 102, 241, 0.25);
+        }
+
+        .card-back {
+            background: var(--card-back-bg);
+            background-image: radial-gradient(circle at 0% 100%, rgba(59, 130, 246, 0.06) 0%, transparent 40%);
+            transform: rotateY(180deg);
+            border-color: rgba(59, 130, 246, 0.15);
+        }
+
+        .card-back:hover {
+            border-color: rgba(59, 130, 246, 0.35);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            padding-bottom: 0.65rem;
+            font-weight: 600;
+        }
+
+        .card-index {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 0.2rem 0.6rem;
+            border-radius: 20px;
+            font-weight: 600;
+        }
+
+        .card-content {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            font-size: 1.35rem;
+            font-weight: 500;
+            line-height: 1.5;
+            padding: 1rem 0;
+            overflow-y: auto;
+            word-wrap: break-word;
+            width: 100%;
+        }
+
+        .card-back .card-content {
+            font-size: 1.2rem;
+            font-weight: 400;
+            color: #e5e7eb;
+            align-items: flex-start;
+            text-align: left;
+            justify-content: flex-start;
+        }
+
+        .card-footer {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.04);
+            padding-top: 0.65rem;
+            width: 100%;
+        }
+
+        .tag {
+            background: rgba(99, 102, 241, 0.1);
+            color: #a5b4fc;
+            padding: 0.2rem 0.6rem;
+            border-radius: 20px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            border: 1px solid rgba(99, 102, 241, 0.15);
+        }
+
+        .card-back .tag {
+            background: rgba(59, 130, 246, 0.1);
+            color: #93c5fd;
+            border-color: rgba(59, 130, 246, 0.15);
+        }
+
+        /* Controls Panel */
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 0.8rem;
+            margin-bottom: 1rem;
+            width: 100%;
+            max-width: 620px;
+            justify-content: space-between;
+        }
+
+        .nav-group {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .rating-group {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        /* Quiz View Mode */
+        .quiz-container {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+            align-items: center;
+        }
+
+        .quiz-stage-box {
+            width: 100%;
+            max-width: 620px;
+            perspective: 1200px;
+            height: 220px;
+        }
+
+        .quiz-box {
+            width: 100%;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            padding: 1.5rem;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .quiz-box h3 {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-main);
+        }
+
+        .quiz-textarea {
+            width: 100%;
+            height: 100px;
+            background: rgba(0,0,0,0.2);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            color: #fff;
+            padding: 0.75rem 1rem;
+            font-family: inherit;
+            font-size: 0.95rem;
+            resize: none;
+            outline: none;
+            transition: all 0.2s;
+        }
+
+        .quiz-textarea:focus {
+            border-color: rgba(99, 102, 241, 0.4);
+        }
+
+        /* Compare diff panel */
+        .diff-panel {
+            display: none;
+            flex-direction: column;
+            gap: 0.75rem;
+            margin-top: 0.5rem;
+            padding-top: 1rem;
+            border-top: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .diff-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1rem;
+        }
+
+        .diff-box {
+            background: rgba(0,0,0,0.15);
+            border: 1px solid var(--border-color);
+            padding: 1rem;
+            border-radius: 10px;
+            min-height: 80px;
+            font-size: 0.92rem;
+            line-height: 1.5;
+            color: #cbd5e1;
+            overflow-y: auto;
+            max-height: 150px;
+        }
+
+        .diff-box.correct {
+            border-color: rgba(16, 185, 129, 0.25);
+        }
+
+        .diff-title {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.4rem;
+            font-weight: 700;
+        }
+
+        .diff-match-score {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: var(--warning-color);
+        }
+
+        /* Grid View Mode */
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+            gap: 1.2rem;
+            width: 100%;
+            margin-top: 0.5rem;
+        }
+
+        .grid-card {
+            background: rgba(26, 33, 50, 0.4);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.25rem;
+            min-height: 180px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+            backdrop-filter: blur(10px);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .grid-card:hover {
+            transform: translateY(-2px);
+            border-color: rgba(99, 102, 241, 0.3);
+            background: rgba(26, 33, 50, 0.55);
+            box-shadow: 0 12px 30px rgba(99, 102, 241, 0.08);
+        }
+
+        .grid-q {
+            font-weight: 600;
+            font-size: 0.95rem;
+            margin-bottom: 0.5rem;
+            color: #fff;
+            line-height: 1.4;
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .grid-a {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            border-top: 1px solid rgba(255, 255, 255, 0.04);
+            padding-top: 0.5rem;
+            flex-grow: 1;
+            line-height: 1.4;
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-bottom: 0.5rem;
+        }
+
+        .grid-card-actions {
+            position: absolute;
+            top: 0.8rem;
+            right: 0.8rem;
+            display: flex;
+            gap: 0.35rem;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .grid-card:hover .grid-card-actions {
+            opacity: 1;
+        }
+
+        .btn-icon {
+            background: rgba(0,0,0,0.4);
+            border: 1px solid rgba(255,255,255,0.06);
+            color: var(--text-muted);
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .btn-icon:hover {
+            color: #fff;
+            background: rgba(99, 102, 241, 0.3);
+            border-color: rgba(99, 102, 241, 0.5);
+        }
+
+        .btn-icon.btn-delete:hover {
+            background: rgba(239, 68, 68, 0.25);
+            border-color: rgba(239, 68, 68, 0.5);
+            color: #fca5a5;
+        }
+
+        /* Modal Overlay */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(5, 7, 12, 0.7);
+            backdrop-filter: blur(10px);
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+            animation: fadeIn 0.2s ease;
+        }
+
+        .modal-content {
+            background: rgba(20, 26, 45, 0.85);
+            border: 1px solid var(--border-color);
+            border-radius: 24px;
+            width: 100%;
+            max-width: 540px;
+            padding: 2rem;
+            box-shadow: 0 30px 60px rgba(0,0,0,0.6);
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+            animation: scaleIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .modal-header h2 {
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+
+        .modal-body {
+            display: flex;
+            flex-direction: column;
+            gap: 0.88rem;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+
+        .form-group label {
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+        }
+
+        .form-control {
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            color: #fff;
+            padding: 0.65rem 0.8rem;
+            font-family: inherit;
+            font-size: 0.88rem;
+            outline: none;
+            transition: all 0.2s;
+        }
+
+        .form-control:focus {
+            border-color: rgba(99, 102, 241, 0.5);
+        }
+
+        textarea.form-control {
+            resize: vertical;
+            min-height: 80px;
+        }
+
+        .modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.75rem;
+            border-top: 1px solid rgba(255,255,255,0.05);
+            padding-top: 1rem;
+        }
+
+        /* Shortcuts box */
+        .shortcuts-hint {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            display: flex;
+            gap: 1.25rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.04);
+            padding-top: 0.75rem;
+            width: 100%;
+            justify-content: center;
+        }
+
+        .key-pill {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 5px;
+            padding: 0.1rem 0.4rem;
+            font-family: system-ui, -apple-system, sans-serif;
+            font-weight: 600;
+            font-size: 0.7rem;
+            margin-right: 0.25rem;
+            color: #fff;
+        }
+
+        /* Toast Container */
+        .toast-container {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            z-index: 1000;
+        }
+
+        .toast-msg {
+            background: rgba(22, 28, 45, 0.9);
+            border: 1px solid var(--border-color);
+            padding: 0.8rem 1.25rem;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            font-size: 0.88rem;
+            color: #fff;
+            animation: slideInRight 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            backdrop-filter: blur(10px);
+        }
+
+        .toast-msg.success { border-color: rgba(16, 185, 129, 0.4); }
+
+        /* Animations */
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        @keyframes scaleIn {
+            from { opacity: 0; transform: scale(0.96); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* Responsive Layout */
+        @media(max-width: 900px) {
+            body { flex-direction: column; }
+            .sidebar { width: 100%; height: auto; position: relative; border-right: none; border-bottom: 1px solid var(--border-color); }
+            .workspace { height: auto; min-height: 70vh; padding: 1.5rem; }
+            .stage { height: 320px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Sidebar Dashboard -->
+    <div class="sidebar">
+        <div class="logo-area">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <h1>snapnote</h1>
+        </div>
+
+        <!-- Progress Tracker -->
+        <div class="stats-panel">
+            <div class="stats-title">Session Progress</div>
+            <div class="progress-box">
+                <div class="progress-text">
+                    <span id="progressBarLabel">0% Complete</span>
+                    <span id="progressBarCount">0 / 0 Cards</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progressFill"></div>
+                </div>
+            </div>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-val mastered" id="statMastered">0</div>
+                    <div class="stat-lbl">Mastered</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-val review" id="statReview">0</div>
+                    <div class="stat-lbl">Review</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Search & Filter panel -->
+        <div class="filter-panel">
+            <div class="stats-title">Search & Filter</div>
+            <div class="search-box">
+                <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                <input type="text" id="searchInput" placeholder="Search cards...">
+            </div>
+            <div class="tags-list" id="tagsCloud">
+                <!-- Clickable tags -->
+            </div>
+        </div>
+
+        <!-- Mode Selectors -->
+        <div class="actions-box">
+            <button class="btn btn-menu active" id="btnModeBrowse">
+                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 002-2h2a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" /></svg>
+                Browse Mode
+            </button>
+            <button class="btn btn-menu" id="btnModeQuiz">
+                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" /></svg>
+                Quiz Mode
+            </button>
+            <button class="btn btn-menu" id="btnModeGrid">
+                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>
+                Grid Editor
+            </button>
+
+            <!-- Sync Buttons -->
+            <button class="btn btn-success" id="btnSaveAll">
+                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
+                <span id="btnSaveText">Save Changes</span>
+                <span class="sync-badge" id="syncBadge"></span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+
+        <!-- 1. BROWSE MODE SECTION -->
+        <div class="view-section active" id="sectBrowse">
+            <!-- Stage container for 3D card -->
+            <div class="stage" id="cardStage">
+                <div class="flashcard" id="activeCard">
+                    <!-- Front face -->
+                    <div class="card-face card-front">
+                        <div class="card-header">
+                            <span>Question</span>
+                            <span class="card-index" id="cardIndexText">1 / 10</span>
+                        </div>
+                        <div class="card-content" id="cardFrontText">
+                            Loading Card front...
+                        </div>
+                        <div class="card-footer" id="cardFrontTags">
+                            <!-- Tags -->
+                        </div>
+                    </div>
+                    <!-- Back face -->
+                    <div class="card-face card-back">
+                        <div class="card-header">
+                            <span>Answer</span>
+                            <span class="card-index" id="cardIndexTextBack">1 / 10</span>
+                        </div>
+                        <div class="card-content" id="cardBackText">
+                            Loading Card back...
+                        </div>
+                        <div class="card-footer" id="cardBackTags">
+                            <!-- Tags -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card control buttons -->
+            <div class="controls">
+                <div class="nav-group">
+                    <button class="btn" id="btnPrev">
+                        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+                        Prev
+                    </button>
+                    <button class="btn" id="btnFlip">
+                        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 7.89M9 11l3-3 3 3m0 0l-3 3-3-3" /></svg>
+                        Flip
+                    </button>
+                    <button class="btn" id="btnNext">
+                        Next
+                        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+                    </button>
+                </div>
+
+                <div class="rating-group" id="ratingContainer" style="display: none;">
+                    <button class="btn btn-icon btn-delete" style="background:#ef444420; color:#ef4444; border-color:#ef444430; width:auto; padding:0 1rem;" id="btnStudyAgain">
+                        Study Again
+                    </button>
+                    <button class="btn btn-icon" style="background:#10b98120; color:#10b981; border-color:#10b98130; width:auto; padding:0 1rem;" id="btnGotIt">
+                        Got It!
+                    </button>
+                </div>
+            </div>
+            
+            <div class="shortcuts-hint">
+                <span><span class="key-pill">Space</span> Flip</span>
+                <span><span class="key-pill">←</span> / <span class="key-pill">→</span> Navigate</span>
+                <span><span class="key-pill">1</span> Fail</span>
+                <span><span class="key-pill">5</span> Pass</span>
+            </div>
+        </div>
+
+        <!-- 2. QUIZ MODE SECTION -->
+        <div class="view-section" id="sectQuiz">
+            <div class="quiz-container">
+                <!-- Front Card Preview -->
+                <div class="quiz-stage-box">
+                    <div class="card-face card-front" style="position:relative; height: 100%;">
+                        <div class="card-header">
+                            <span>Active Quiz Question</span>
+                            <span class="card-index" id="quizCardIndex">1 / 10</span>
+                        </div>
+                        <div class="card-content" id="quizQuestionText" style="font-size: 1.2rem; padding: 0.5rem 0;">
+                            Question goes here...
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Input area -->
+                <div class="quiz-box">
+                    <h3>Type Your Answer</h3>
+                    <textarea class="quiz-textarea" id="quizInput" placeholder="Describe the definition, formulas, or detail this concept..."></textarea>
+                    <button class="btn btn-primary" id="btnQuizReveal">Reveal Answer & Compare</button>
+
+                    <!-- Compare block -->
+                    <div class="diff-panel" id="quizDiffPanel">
+                        <div class="diff-match-score">
+                            <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" /></svg>
+                            Key-Word Similarity Score: <span id="quizScoreText">0%</span>
+                        </div>
+                        <div class="diff-grid">
+                            <div>
+                                <div class="diff-title">Your Typed Answer</div>
+                                <div class="diff-box" id="quizYourAnswerBox">...</div>
+                            </div>
+                            <div>
+                                <div class="diff-title">Canonical Answer</div>
+                                <div class="diff-box correct" id="quizCanonicalAnswerBox">...</div>
+                            </div>
+                        </div>
+                        
+                        <div style="display:flex; justify-content:center; gap: 0.75rem; margin-top: 0.75rem;">
+                            <button class="btn" style="background:#ef444420; color:#ef4444; border-color:#ef444430; padding:0.6rem 2rem;" id="btnQuizStudyAgain">Study Again</button>
+                            <button class="btn" style="background:#10b98120; color:#10b981; border-color:#10b98130; padding:0.6rem 2rem;" id="btnQuizGotIt">Got It!</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. GRID EDITOR SECTION -->
+        <div class="view-section" id="sectGrid">
+            <div style="width:100%; display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <h2 style="font-size: 1.1rem; font-weight:700;">All Filtered Cards</h2>
+                <button class="btn btn-primary" style="padding: 0.45rem 1rem; font-size:0.82rem;" id="btnGridAddCard">
+                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" /></svg>
+                    Add Card
+                </button>
+            </div>
+            <div class="grid-container" id="gridCardsContainer">
+                <!-- Cards injected here -->
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Edit/Add Card Modal -->
+    <div class="modal-overlay" id="modalCard">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="modalTitle">Edit Flashcard</h2>
+                <button class="btn-icon" id="btnModalClose">
+                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editCardId">
+                <div class="form-group">
+                    <label for="editFront">Question / Concept (Front)</label>
+                    <textarea class="form-control" id="editFront" placeholder="What is the concept or question?"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="editBack">Answer / Content (Back)</label>
+                    <textarea class="form-control" id="editBack" placeholder="Provide the definition or answer (use <br> for newline)"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="editTags">Tags (space-separated)</label>
+                    <input type="text" class="form-control" id="editTags" placeholder="e.g. database dbms primarykey">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn" id="btnModalCancel">Cancel</button>
+                <button class="btn btn-primary" id="btnModalSave">Save Flashcard</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notifications Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script>
+        // CARDS_DATA_PLACEHOLDER //
+        const cards = [];
+
+        // App State
+        let deck = []; // Filtered copy of cards with reference ID
+        let rawCards = []; // Master list of cards loaded from API or placeholder
+        let activeIndex = 0;
+        let selectedTags = new Set();
+        let searchQuery = "";
+        let currentMode = "browse"; // browse, quiz, grid
+        let unsavedChanges = false;
+
+        // Session Stats
+        let masteredIds = new Set();
+        let reviewIds = new Set();
+
+        const isOnline = window.location.protocol.startsWith('http');
+
+        // Elements
+        const activeCard = document.getElementById('activeCard');
+        const cardFrontText = document.getElementById('cardFrontText');
+        const cardBackText = document.getElementById('cardBackText');
+        const cardFrontTags = document.getElementById('cardFrontTags');
+        const cardBackTags = document.getElementById('cardBackTags');
+        const cardIndexText = document.getElementById('cardIndexText');
+        const cardIndexTextBack = document.getElementById('cardIndexTextBack');
+        const ratingContainer = document.getElementById('ratingContainer');
+
+        const quizQuestionText = document.getElementById('quizQuestionText');
+        const quizCardIndex = document.getElementById('quizCardIndex');
+        const quizInput = document.getElementById('quizInput');
+        const quizDiffPanel = document.getElementById('quizDiffPanel');
+        const quizYourAnswerBox = document.getElementById('quizYourAnswerBox');
+        const quizCanonicalAnswerBox = document.getElementById('quizCanonicalAnswerBox');
+        const quizScoreText = document.getElementById('quizScoreText');
+
+        const gridCardsContainer = document.getElementById('gridCardsContainer');
+        const tagsCloud = document.getElementById('tagsCloud');
+        const searchInput = document.getElementById('searchInput');
+
+        // Modal
+        const modalCard = document.getElementById('modalCard');
+        const editCardId = document.getElementById('editCardId');
+        const editFront = document.getElementById('editFront');
+        const editBack = document.getElementById('editBack');
+        const editTags = document.getElementById('editTags');
+
+        // Toast Notifier
+        function showToast(title, message) {
+            const toast = document.createElement('div');
+            toast.className = 'toast-msg success';
+            toast.innerHTML = `
+                <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                <div>
+                    <strong>${title}</strong>
+                    <div style="font-size:0.75rem; color:var(--text-muted);">${message}</div>
+                </div>
+            `;
+            document.getElementById('toastContainer').appendChild(toast);
+            setTimeout(() => toast.remove(), 3500);
+        }
+
+        // Initialize Cards loading
+        async function loadCards() {
+            if (isOnline) {
+                try {
+                    const response = await fetch('/api/cards');
+                    const data = await response.json();
+                    rawCards = data.map((c, i) => ({ ...c, id: i }));
+                } catch (e) {
+                    console.error("Failed fetching live cards:", e);
+                    rawCards = cards.map((c, i) => ({ ...c, id: i }));
+                }
+            } else {
+                rawCards = cards.map((c, i) => ({ ...c, id: i }));
+                document.getElementById('btnSaveText').innerText = "Export TSV";
+            }
+            
+            // Build initial states
+            setUnsavedChanges(false);
+            rebuildDeck();
+            rebuildTagCloud();
+            updateStats();
+            renderActiveCard();
+            renderGrid();
+        }
+
+        function setUnsavedChanges(dirty) {
+            unsavedChanges = dirty;
+            const badge = document.getElementById('syncBadge');
+            if (dirty) {
+                badge.className = "sync-badge dirty";
+                if (!isOnline) {
+                    document.getElementById('btnSaveText').innerText = "Export TSV*";
+                }
+            } else {
+                badge.className = "sync-badge";
+                if (!isOnline) {
+                    document.getElementById('btnSaveText').innerText = "Export TSV";
+                }
+            }
+        }
+
+        // Rebuild filtered deck
+        function rebuildDeck() {
+            deck = rawCards.filter(card => {
+                // Search filter
+                const matchesSearch = searchQuery === "" || 
+                    card.front.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                    card.back.toLowerCase().includes(searchQuery.toLowerCase());
+                
+                // Tags filter
+                const matchesTags = selectedTags.size === 0 || 
+                    card.tags.some(t => selectedTags.has(t));
+                
+                return matchesSearch && matchesTags;
+            });
+
+            if (activeIndex >= deck.length) {
+                activeIndex = Math.max(0, deck.length - 1);
+            }
+        }
+
+        // Tag cloud generator
+        function rebuildTagCloud() {
+            const tagMap = new Map();
+            rawCards.forEach(c => {
+                c.tags.forEach(t => tagMap.set(t, (tagMap.get(t) || 0) + 1));
+            });
+
+            tagsCloud.innerHTML = '';
+            
+            // Add a "Clear Filters" item if there are active tag filters
+            if (selectedTags.size > 0) {
+                const clearPill = document.createElement('span');
+                clearPill.className = 'tag-pill';
+                clearPill.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+                clearPill.style.color = '#fca5a5';
+                clearPill.innerText = "Clear Filters ✕";
+                clearPill.addEventListener('click', () => {
+                    selectedTags.clear();
+                    onFiltersUpdated();
+                });
+                tagsCloud.appendChild(clearPill);
+            }
+
+            Array.from(tagMap.entries()).sort((a,b) => b[1] - a[1]).forEach(([tag, count]) => {
+                const pill = document.createElement('span');
+                pill.className = `tag-pill ${selectedTags.has(tag) ? 'active' : ''}`;
+                pill.innerText = `${tag} (${count})`;
+                pill.addEventListener('click', () => {
+                    if (selectedTags.has(tag)) {
+                        selectedTags.delete(tag);
+                    } else {
+                        selectedTags.add(tag);
+                    }
+                    onFiltersUpdated();
+                });
+                tagsCloud.appendChild(pill);
+            });
+        }
+
+        function onFiltersUpdated() {
+            rebuildDeck();
+            rebuildTagCloud();
+            renderActiveCard();
+            renderGrid();
+            updateStats();
+        }
+
+        // Stats calculations
+        function updateStats() {
+            const total = rawCards.length;
+            const progressCount = masteredIds.size + reviewIds.size;
+            const percentage = total > 0 ? Math.round((progressCount / total) * 100) : 0;
+
+            document.getElementById('progressBarLabel').innerText = `${percentage}% Reviewed`;
+            document.getElementById('progressBarCount').innerText = `${progressCount} / ${total} Cards`;
+            document.getElementById('progressFill').style.width = `${percentage}%`;
+
+            document.getElementById('statMastered').innerText = masteredIds.size;
+            document.getElementById('statReview').innerText = reviewIds.size;
+        }
+
+        // Rendering modes
+        function renderActiveCard() {
+            if (deck.length === 0) {
+                cardFrontText.innerText = "No cards matching criteria.";
+                cardBackText.innerText = "";
+                cardFrontTags.innerHTML = '';
+                cardBackTags.innerHTML = '';
+                cardIndexText.innerText = "0 / 0";
+                cardIndexTextBack.innerText = "0 / 0";
+                
+                quizQuestionText.innerText = "No cards matching criteria.";
+                quizCardIndex.innerText = "0 / 0";
+                return;
+            }
+
+            const card = deck[activeIndex];
+
+            // 1. Browse Card face render
+            cardFrontText.innerText = card.front;
+            cardFrontTags.innerHTML = '';
+            card.tags.forEach(t => {
+                const span = document.createElement('span');
+                span.className = 'tag';
+                span.innerText = t;
+                cardFrontTags.appendChild(span);
+            });
+
+            cardBackText.innerHTML = card.back.replace(/<br>/g, '<br>');
+            cardBackTags.innerHTML = '';
+            card.tags.forEach(t => {
+                const span = document.createElement('span');
+                span.className = 'tag';
+                span.innerText = t;
+                cardBackTags.appendChild(span);
+            });
+
+            cardIndexText.innerText = `${activeIndex + 1} / ${deck.length}`;
+            cardIndexTextBack.innerText = `${activeIndex + 1} / ${deck.length}`;
+
+            // Reset flip state and hide rating controls on load
+            activeCard.classList.remove('flipped');
+            ratingContainer.style.display = 'none';
+
+            // 2. Quiz View face render
+            quizQuestionText.innerText = card.front;
+            quizCardIndex.innerText = `${activeIndex + 1} / ${deck.length}`;
+            quizInput.value = "";
+            quizDiffPanel.style.display = 'none';
+        }
+
+        function renderGrid() {
+            gridCardsContainer.innerHTML = '';
+            deck.forEach((card) => {
+                const cardEl = document.createElement('div');
+                cardEl.className = 'grid-card';
+                
+                const qEl = document.createElement('div');
+                qEl.className = 'grid-q';
+                qEl.innerText = card.front;
+
+                const aEl = document.createElement('div');
+                aEl.className = 'grid-a';
+                aEl.innerHTML = card.back.replace(/<br>/g, '<br>');
+
+                const tagsEl = document.createElement('div');
+                tagsEl.className = 'card-footer';
+                card.tags.forEach(tag => {
+                    const span = document.createElement('span');
+                    span.className = 'tag';
+                    span.innerText = tag;
+                    tagsEl.appendChild(span);
+                });
+
+                // Action buttons overlay
+                const actionsEl = document.createElement('div');
+                actionsEl.className = 'grid-card-actions';
+
+                const editBtn = document.createElement('button');
+                editBtn.className = 'btn-icon';
+                editBtn.innerHTML = '<svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>';
+                editBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    openEditModal(card.id);
+                });
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'btn-icon btn-delete';
+                deleteBtn.innerHTML = '<svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>';
+                deleteBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (confirm("Delete this flashcard?")) {
+                        deleteCard(card.id);
+                    }
+                });
+
+                actionsEl.appendChild(editBtn);
+                actionsEl.appendChild(deleteBtn);
+
+                cardEl.appendChild(qEl);
+                cardEl.appendChild(aEl);
+                cardEl.appendChild(tagsEl);
+                cardEl.appendChild(actionsEl);
+
+                // Clicking the card zooms it in browse mode
+                cardEl.addEventListener('click', () => {
+                    const idx = deck.findIndex(c => c.id === card.id);
+                    if (idx >= 0) {
+                        activeIndex = idx;
+                        switchMode('browse');
+                    }
+                });
+
+                gridCardsContainer.appendChild(cardEl);
+            });
+        }
+
+        // Actions
+        function flipCard() {
+            activeCard.classList.toggle('flipped');
+            if (activeCard.classList.contains('flipped')) {
+                ratingContainer.style.display = 'flex';
+            } else {
+                ratingContainer.style.display = 'none';
+            }
+        }
+
+        function navigate(direction) {
+            if (deck.length === 0) return;
+            if (direction === 'next') {
+                activeIndex = (activeIndex + 1) % deck.length;
+            } else {
+                activeIndex = (activeIndex - 1 + deck.length) % deck.length;
+            }
+            renderActiveCard();
+        }
+
+        function rateCard(status) {
+            if (deck.length === 0) return;
+            const currentCardId = deck[activeIndex].id;
+
+            if (status === 'mastered') {
+                masteredIds.add(currentCardId);
+                reviewIds.delete(currentCardId);
+                showToast("Card Mastered", "Logged progress: Got It!");
+            } else {
+                reviewIds.add(currentCardId);
+                masteredIds.delete(currentCardId);
+                showToast("Card Flagged", "Saved to review pile.");
+            }
+
+            updateStats();
+            setTimeout(() => navigate('next'), 250);
+        }
+
+        // Quiz comparisons
+        function calculateSimilarity(str1, str2) {
+            const clean = s => s.toLowerCase().replace(/<[^>]*>/g, '').match(/\w+/g) || [];
+            const w1 = new Set(clean(str1));
+            const w2 = new Set(clean(str2));
+            if (w1.size === 0 || w2.size === 0) return 0;
+            const intersection = new Set([...w1].filter(x => w2.has(x)));
+            const union = new Set([...w1, ...w2]);
+            return Math.round((intersection.size / union.size) * 100);
+        }
+
+        function revealQuiz() {
+            if (deck.length === 0) return;
+            const card = deck[activeIndex];
+            const typed = quizInput.value;
+
+            quizYourAnswerBox.innerText = typed || "[Empty]";
+            quizCanonicalAnswerBox.innerHTML = card.back.replace(/<br>/g, '<br>');
+
+            const score = calculateSimilarity(typed, card.back);
+            quizScoreText.innerText = `${score}%`;
+
+            if (score >= 70) {
+                quizScoreText.style.color = "var(--success-color)";
+            } else if (score >= 40) {
+                quizScoreText.style.color = "var(--warning-color)";
+            } else {
+                quizScoreText.style.color = "var(--danger-color)";
+            }
+
+            quizDiffPanel.style.display = 'flex';
+        }
+
+        // CRUD Modal functions
+        function openEditModal(id = null) {
+            if (id !== null) {
+                // Edit
+                const card = rawCards.find(c => c.id === id);
+                if (!card) return;
+                document.getElementById('modalTitle').innerText = "Edit Flashcard";
+                editCardId.value = id;
+                editFront.value = card.front;
+                editBack.value = card.back;
+                editTags.value = card.tags.join(" ");
+            } else {
+                // Add
+                document.getElementById('modalTitle').innerText = "Add Flashcard";
+                editCardId.value = "";
+                editFront.value = "";
+                editBack.value = "";
+                editTags.value = "";
+            }
+            modalCard.style.display = 'flex';
+            editFront.focus();
+        }
+
+        function saveCardModal() {
+            const front = editFront.value.trim();
+            const back = editBack.value.trim();
+            const tagsText = editTags.value.trim();
+            const id = editCardId.value;
+
+            if (!front || !back) {
+                alert("Question and Answer are required.");
+                return;
+            }
+
+            const parsedTags = tagsText.split(/\s+/).filter(t => t.trim() !== "");
+
+            if (id !== "") {
+                const numId = parseInt(id);
+                const card = rawCards.find(c => c.id === numId);
+                if (card) {
+                    card.front = front;
+                    card.back = back;
+                    card.tags = parsedTags;
+                }
+                showToast("Card Updated", "Changes registered in deck.");
+            } else {
+                const newId = rawCards.length > 0 ? Math.max(...rawCards.map(c => c.id)) + 1 : 0;
+                rawCards.push({
+                    id: newId,
+                    front: front,
+                    back: back,
+                    tags: parsedTags
+                });
+                showToast("Card Created", "Appended new card to deck.");
+            }
+
+            modalCard.style.display = 'none';
+            setUnsavedChanges(true);
+            onFiltersUpdated();
+        }
+
+        function deleteCard(id) {
+            rawCards = rawCards.filter(c => c.id !== id);
+            masteredIds.delete(id);
+            reviewIds.delete(id);
+            setUnsavedChanges(true);
+            onFiltersUpdated();
+            showToast("Card Deleted", "Card removed from deck.");
+        }
+
+        // Export/Sync Server Save
+        async function syncCards() {
+            if (!isOnline) {
+                downloadTSV();
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/cards', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(rawCards)
+                });
+                const res = await response.json();
+                if (res.status === 'success') {
+                    showToast("Synced", "All changes written directly to cards.tsv!");
+                    setUnsavedChanges(false);
+                } else {
+                    alert("Failed to sync: " + res.message);
+                }
+            } catch (e) {
+                alert("Connection failed: " + e.message);
+            }
+        }
+
+        function downloadTSV() {
+            let tsvContent = "";
+            rawCards.forEach(c => {
+                const cleanQ = c.front.replace(/\t/g, " ").replace(/\n/g, "<br>").replace(/\r/g, "");
+                const cleanA = c.back.replace(/\t/g, " ").replace(/\n/g, "<br>").replace(/\r/g, "");
+                const tags = c.tags.join(" ");
+                tsvContent += `${cleanQ}\t${cleanA}\t${tags}\n`;
+            });
+
+            const blob = new Blob([tsvContent], { type: 'text/tab-separated-values;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.setAttribute("href", url);
+            link.setAttribute("download", "cards.tsv");
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            setUnsavedChanges(false);
+            showToast("Exported", "TSV file downloaded. Please replace .cards.tsv in your vault folder.");
+        }
+
+        // Switch modes browse, quiz, grid
+        function switchMode(mode) {
+            currentMode = mode;
+            
+            document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.btn-menu').forEach(el => el.classList.remove('active'));
+
+            if (mode === 'browse') {
+                document.getElementById('sectBrowse').classList.add('active');
+                document.getElementById('btnModeBrowse').classList.add('active');
+            } else if (mode === 'quiz') {
+                document.getElementById('sectQuiz').classList.add('active');
+                document.getElementById('btnModeQuiz').classList.add('active');
+            } else if (mode === 'grid') {
+                document.getElementById('sectGrid').classList.add('active');
+                document.getElementById('btnModeGrid').classList.add('active');
+                renderGrid();
+            }
+            renderActiveCard();
+        }
+
+        // Bind events
+        function initEvents() {
+            // Cards Controls
+            activeCard.addEventListener('click', flipCard);
+            document.getElementById('btnFlip').addEventListener('click', flipCard);
+            document.getElementById('btnPrev').addEventListener('click', () => navigate('prev'));
+            document.getElementById('btnNext').addEventListener('click', () => navigate('next'));
+
+            document.getElementById('btnGotIt').addEventListener('click', () => rateCard('mastered'));
+            document.getElementById('btnStudyAgain').addEventListener('click', () => rateCard('review'));
+
+            // Quiz Controls
+            document.getElementById('btnQuizReveal').addEventListener('click', revealQuiz);
+            document.getElementById('btnQuizGotIt').addEventListener('click', () => rateCard('mastered'));
+            document.getElementById('btnQuizStudyAgain').addEventListener('click', () => rateCard('review'));
+
+            // Mode controls
+            document.getElementById('btnModeBrowse').addEventListener('click', () => switchMode('browse'));
+            document.getElementById('btnModeQuiz').addEventListener('click', () => switchMode('quiz'));
+            document.getElementById('btnModeGrid').addEventListener('click', () => switchMode('grid'));
+
+            // Search
+            searchInput.addEventListener('input', (e) => {
+                searchQuery = e.target.value;
+                onFiltersUpdated();
+            });
+
+            // Grid card adding
+            document.getElementById('btnGridAddCard').addEventListener('click', () => openEditModal());
+
+            // Modal save/cancel
+            document.getElementById('btnModalSave').addEventListener('click', saveCardModal);
+            document.getElementById('btnModalCancel').addEventListener('click', () => modalCard.style.display = 'none');
+            document.getElementById('btnModalClose').addEventListener('click', () => modalCard.style.display = 'none');
+
+            // Sync
+            document.getElementById('btnSaveAll').addEventListener('click', syncCards);
+
+            // Shortcuts keydowns
+            document.addEventListener('keydown', (e) => {
+                if (modalCard.style.display === 'flex') {
+                    if (e.key === 'Escape') modalCard.style.display = 'none';
+                    if (e.key === 'Enter' && e.ctrlKey) saveCardModal();
+                    return;
+                }
+
+                if (e.key === 'Escape') {
+                    switchMode('grid');
+                    return;
+                }
+
+                // If typing in search or quiz, don't trigger shortcuts
+                if (document.activeElement === searchInput || document.activeElement === quizInput || document.activeElement.tagName === 'TEXTAREA') {
+                    return;
+                }
+
+                if (currentMode === 'browse') {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                        e.preventDefault();
+                        flipCard();
+                    } else if (e.key === 'ArrowLeft') {
+                        navigate('prev');
+                    } else if (e.key === 'ArrowRight') {
+                        navigate('next');
+                    } else if (e.key === '1') {
+                        rateCard('review');
+                    } else if (e.key === '5') {
+                        rateCard('mastered');
+                    }
+                }
+            });
+        }
+
+        // Bootstrap App
+        window.addEventListener('DOMContentLoaded', () => {
+            initEvents();
+            loadCards();
+        });
+    </script>
+</body>
+</html>

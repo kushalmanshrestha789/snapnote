@@ -1,0 +1,242 @@
+#!/bin/bash
+# snapnote-cards — Extracts active recall Q&A pairs from atomic notes for Anki.
+# Usage: snapnote-cards [file_or_folder]
+
+# --- Configuration ---
+CONFIG_FILE="$HOME/.config/snapnote/config.json"
+VAULT_FOLDER="$HOME/Work/personal_notes"
+SNAPNOTES_DIR="snapnotes"
+VAULT_PATH="$VAULT_FOLDER/$SNAPNOTES_DIR"
+CARDS_FILE="$VAULT_PATH/.cards.tsv"
+
+# Resolve real script directory (following symlinks) so we find the HTML template
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+
+# --- Handle View Existing Deck Request ---
+if [ "$1" = "--view-existing" ]; then
+    PREVIEW_HTML="/tmp/snapnote_cards_preview.html"
+    
+    python3 -c '
+import json, sys, os, csv
+template_path = sys.argv[1]
+tsv_path = sys.argv[2]
+out_path = sys.argv[3]
+
+if not os.path.exists(tsv_path):
+    print("Error: No cards.tsv file found.", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    with open(template_path, "r") as f:
+        html = f.read()
+
+    cards = []
+    with open(tsv_path, "r", encoding="utf-8") as f:
+        reader = csv.reader(f, delimiter="\t")
+        for row in reader:
+            if len(row) >= 2:
+                front = row[0]
+                back = row[1]
+                tags = row[2].split(" ") if len(row) > 2 else []
+                tags = [t for t in tags if t.strip()]
+                cards.append({
+                    "front": front,
+                    "back": back,
+                    "tags": tags
+                })
+
+    cards_js = f"const cards = {json.dumps(cards, indent=2)};"
+    html = html.replace("const cards = [];", cards_js)
+
+    with open(out_path, "w") as f:
+        f.write(html)
+except Exception as e:
+    print(f"Error generating preview GUI: {e}", file=sys.stderr)
+' "$SCRIPT_DIR/cards_preview_template.html" "$CARDS_FILE" "$PREVIEW_HTML"
+    exit 0
+fi
+
+# --- Determine target ---
+TARGET="${1:-$VAULT_PATH}"
+
+# Resolve target path if relative
+if [[ "$TARGET" != /* ]]; then
+    TARGET="$VAULT_PATH/$TARGET"
+fi
+
+if [ ! -e "$TARGET" ]; then
+    echo "Error: Target $TARGET not found."
+    exit 1
+fi
+
+# --- Load Config ---
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "Error: Config file not found at $CONFIG_FILE"
+    exit 1
+fi
+
+API_URL=$(jq -r '.api_url' "$CONFIG_FILE")
+MODEL=$(jq -r '.model' "$CONFIG_FILE")
+mapfile -t API_KEYS < <(jq -r '.api_keys[]' "$CONFIG_FILE")
+
+# Find candidate files
+FILES=()
+if [ -d "$TARGET" ]; then
+    # Walk directory recursively for all .md files
+    while IFS= read -r -d '' file; do
+        # Filter: must contain 'status: atomic' and NOT 'cards: generated'
+        if grep -q '^status: atomic' "$file" && ! grep -q '^cards: generated' "$file"; then
+            FILES+=("$file")
+        fi
+    done < <(find "$TARGET" -type f -name "*.md" -print0)
+else
+    # Single file
+    if grep -q '^status: atomic' "$TARGET"; then
+        FILES+=("$TARGET")
+    else
+        echo "Error: File $TARGET is not a formatted atomic note (missing 'status: atomic' in frontmatter)."
+        exit 1
+    fi
+fi
+
+NUM_FILES=${#FILES[@]}
+if [ "$NUM_FILES" -eq 0 ]; then
+    echo "No new atomic notes found for card generation."
+    exit 0
+fi
+
+echo "Found $NUM_FILES atomic note(s) to process."
+
+# Counter for new cards
+TOTAL_CARDS_GEN=0
+
+# Prepare temp file to accumulate generated cards for HTML preview
+ALL_CARDS_JSON=$(mktemp)
+
+for file in "${FILES[@]}"; do
+    # Get subject folder name
+    parent_dir=$(basename "$(dirname "$file")")
+    if [ "$parent_dir" = "$SNAPNOTES_DIR" ]; then
+        parent_dir="general"
+    fi
+    # Sanitize subject folder tag (spaces to hyphens, only alnum/hyphen/underscore)
+    folder_tag=$(echo "$parent_dir" | tr ' ' '-' | tr -cd 'a-zA-Z0-9_-')
+
+    echo "Processing note: $(basename "$file") [$parent_dir]..."
+
+    CONTENT=$(cat "$file")
+
+    PROMPT="You are a high-precision educational assistant. Your task is to extract high-quality, atomic active recall question-and-answer pairs from the provided study guide / note content.
+
+These question-and-answer pairs will be imported into Anki. Follow these strict guidelines to ensure high card quality:
+1. **Be Atomic**: Each question must ask for exactly one key concept, definition, formula, or relationship. Avoid multi-part questions or questions that ask for lists of items (e.g., \"List the 5 properties of X\" is bad; \"What is the primary difference between X and Y?\" or \"What is property 1 of X?\" is good).
+2. **Be Clear and Precise**: The question must be clear on its own without relying on context from the note.
+3. **Format**: Output the response as a JSON array of objects. Each object must have these keys:
+   - 'front': The question (front of the card).
+   - 'back': The answer (back of the card).
+   - 'tags': A list of tags for this card. Always include the subject folder name and general keywords.
+
+If the note content does not contain any suitable concepts for flashcards, return an empty array [].
+
+Output ONLY a valid JSON array of objects. Do not include any markdown formatting, wrappers, or conversational filler.
+
+NOTE CONTENT:
+$CONTENT"
+
+    TMP_RESP=$(mktemp)
+    SUCCESS=false
+    AI_JSON=""
+
+    for KEY in "${API_KEYS[@]}"; do
+        if [ -z "$KEY" ] || [ "$KEY" = "YOUR_OLLAMA_CLOUD_API_KEY_HERE" ]; then
+            continue
+        fi
+
+        RESPONSE_FULL=$(curl -s -w "\n%{http_code}" -X POST "$API_URL" \
+            -H "Authorization: Bearer $KEY" \
+            -H "Content-Type: application/json" \
+            -d "$(jq -n --arg model "$MODEL" --arg prompt "$PROMPT" \
+                '{model: $model, messages: [{role: "user", content: $prompt}], stream: false, format: "json"}')")
+
+        HTTP_STATUS=$(echo "$RESPONSE_FULL" | tail -n 1)
+        echo "$RESPONSE_FULL" | sed '$d' > "$TMP_RESP"
+
+        if [ "$HTTP_STATUS" -eq 200 ]; then
+            AI_JSON=$(jq -r '.message.content' "$TMP_RESP")
+            # Verify it's a valid JSON array
+            if echo "$AI_JSON" | jq -e 'type == "array"' >/dev/null 2>&1; then
+                SUCCESS=true
+                break
+            fi
+        fi
+    done
+
+    rm -f "$TMP_RESP"
+
+    if [ "$SUCCESS" = "true" ]; then
+        # Parse and format the cards into TSV, appending the folder tag automatically
+        CARDS_COUNT=$(echo "$AI_JSON" | jq '. | length')
+        if [ "$CARDS_COUNT" -gt 0 ]; then
+            # Convert JSON to TSV lines. We use jq to format each card.
+            TSV_LINES=$(echo "$AI_JSON" | jq -r --arg ftag "$folder_tag" '.[] | [
+                (.front | gsub("\t"; " ") | gsub("\n"; "<br>")),
+                (.back | gsub("\t"; " ") | gsub("\n"; "<br>")),
+                ((.tags | map(gsub(" "; "-") | gsub("[^a-zA-Z0-9_-]"; ""))) + [$ftag] | unique | join(" "))
+            ] | @tsv')
+
+            # Append to cards.tsv (create with empty content first if not exists)
+            touch "$CARDS_FILE"
+            echo "$TSV_LINES" >> "$CARDS_FILE"
+            TOTAL_CARDS_GEN=$((TOTAL_CARDS_GEN + CARDS_COUNT))
+            echo "  Successfully generated $CARDS_COUNT cards."
+
+            # Append generated cards to the temp JSONL file, injecting the subject folder tag
+            echo "$AI_JSON" | jq -c --arg ftag "$folder_tag" '.[] | .tags = (.tags + [$ftag] | unique)' >> "$ALL_CARDS_JSON"
+        else
+            echo "  No suitable cards found in this note."
+        fi
+
+        # Mark the file as cards-generated in its frontmatter
+        sed -i 's/status: atomic/status: atomic\ncards: generated/' "$file"
+    else
+        echo "  Error: AI card generation failed for this note."
+    fi
+done
+
+echo ""
+echo "Card generation complete. Generated $TOTAL_CARDS_GEN new card(s)."
+echo "Cards appended to: $CARDS_FILE"
+
+if [ "$TOTAL_CARDS_GEN" -gt 0 ]; then
+    # Generate the self-contained preview HTML
+    PREVIEW_HTML="/tmp/snapnote_cards_preview.html"
+    
+    python3 -c '
+import json, sys
+template_path = sys.argv[1]
+jsonl_path = sys.argv[2]
+out_path = sys.argv[3]
+
+try:
+    with open(template_path, "r") as f:
+        html = f.read()
+
+    # Read JSONL file and convert to list of dicts
+    cards = []
+    with open(jsonl_path, "r") as f:
+        for line in f:
+            if line.strip():
+                cards.append(json.loads(line))
+
+    # Format the JSON data into the Javascript variable
+    cards_js = f"const cards = {json.dumps(cards, indent=2)};"
+    html = html.replace("const cards = [];", cards_js)
+
+    with open(out_path, "w") as f:
+        f.write(html)
+except Exception as e:
+    print(f"Error generating preview GUI: {e}", file=sys.stderr)
+' "$SCRIPT_DIR/cards_preview_template.html" "$ALL_CARDS_JSON" "$PREVIEW_HTML"
+fi
+
+rm -f "$ALL_CARDS_JSON"

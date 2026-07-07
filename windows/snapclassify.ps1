@@ -5,8 +5,16 @@
 
 $ErrorActionPreference = 'SilentlyContinue'
 
-# Read content from stdin
-$content = [Console]::In.ReadToEnd()
+# Read content from stdin or pipeline
+$content = $input | Out-String
+if ([string]::IsNullOrWhiteSpace($content)) {
+    try {
+        if ([System.Console]::IsInputRedirected) {
+            $content = [Console]::In.ReadToEnd()
+        }
+    } catch {}
+}
+
 if ([string]::IsNullOrWhiteSpace($content)) {
     "root"
     exit 0

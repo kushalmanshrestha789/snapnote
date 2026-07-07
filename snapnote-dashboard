@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+import os
+import sys
+import json
+import csv
+import webbrowser
+from http.server import SimpleHTTPRequestHandler, HTTPServer
+
+# Resolve paths
+HOME = os.path.expanduser("~")
+VAULT_PATH = os.path.join(HOME, "Work", "personal_notes", "snapnotes")
+CARDS_FILE = os.path.join(VAULT_PATH, ".cards.tsv")
+
+# Find template location (next to script)
+SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+TEMPLATE_PATH = os.path.join(SCRIPT_DIR, "cards_preview_template.html")
+
+PORT = 8083
+
+def read_cards_tsv():
+    cards = []
+    if not os.path.exists(CARDS_FILE):
+        return cards
+    try:
+        with open(CARDS_FILE, "r", encoding="utf-8") as f:
+            reader = csv.reader(f, delimiter="\t")
+            for row in reader:
+                if len(row) >= 2:
+                    front = row[0]
+                    back = row[1]
+                    tags = row[2].split(" ") if len(row) > 2 else []
+                    tags = [t for t in tags if t.strip()]
+                    cards.append({
+                        "front": front,
+                        "back": back,
+                        "tags": tags
+                    })
+    except Exception as e:
+        print(f"Error reading TSV: {e}", file=sys.stderr)
+    return cards
+
+def write_cards_tsv(cards):
+    os.makedirs(VAULT_PATH, exist_ok=True)
+    temp_file = CARDS_FILE + ".tmp"
+    try:
+        with open(temp_file, "w", encoding="utf-8", newline="") as f:
+            for card in cards:
+                front = card.get("front", "").replace("\t", " ").replace("\n", "<br>").replace("\r", "")
+                back = card.get("back", "").replace("\t", " ").replace("\n", "<br>").replace("\r", "")
+                tags_list = card.get("tags", [])
+                
+                # Sanitize tags
+                cleaned_tags = []
+                for t in tags_list:
+                    ct = t.replace(" ", "-").strip()
+                    if ct:
+                        cleaned_tags.append(ct)
+                tags = " ".join(cleaned_tags)
+                f.write(f"{front}\t{back}\t{tags}\n")
+        
+        # Atomic overwrite
+        os.replace(temp_file, CARDS_FILE)
+    except Exception as e:
+        if os.path.exists(temp_file):
+            try:
+                os.remove(temp_file)
+            except:
+                pass
+        raise e
+
+class DashboardHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        # Suppress logging to keep output clean
+        pass
+
+    def do_GET(self):
+        if self.path == "/" or self.path == "/index.html":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            try:
+                with open(TEMPLATE_PATH, "r", encoding="utf-8") as f:
+                    content = f.read()
+                self.wfile.write(content.encode("utf-8"))
+            except Exception as e:
+                self.wfile.write(f"Error loading template: {e}".encode("utf-8"))
+        elif self.path == "/api/cards":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            cards = read_cards_tsv()
+            self.wfile.write(json.dumps(cards).encode("utf-8"))
+        else:
+            # Fallback to default handler for other files (if any)
+            super().do_GET()
+
+    def do_POST(self):
+        if self.path == "/api/cards":
+            content_length = int(self.headers["Content-Length"])
+            post_data = self.rfile.read(content_length)
+            try:
+                cards = json.loads(post_data.decode("utf-8"))
+                write_cards_tsv(cards)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "success"}).encode("utf-8"))
+            except Exception as e:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "message": str(e)}).encode("utf-8"))
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+def main():
+    if not os.path.exists(TEMPLATE_PATH):
+        print(f"Error: Template cards_preview_template.html not found in {SCRIPT_DIR}", file=sys.stderr)
+        sys.exit(1)
+
+    server_address = ("", PORT)
+    httpd = HTTPServer(server_address, DashboardHandler)
+    
+    print("=" * 60)
+    print("                SNAPNOTE FLASHCARD STUDY DASHBOARD")
+    print("=" * 60)
+    print(f"  Live Server:    http://localhost:{PORT}")
+    print(f"  Database File:  {CARDS_FILE}")
+    print("  Controls:       Press Ctrl+C to stop the dashboard server.")
+    print("=" * 60)
+    
+    # Auto-open browser
+    try:
+        webbrowser.open(f"http://localhost:{PORT}")
+    except Exception as e:
+        print(f"Could not open browser automatically: {e}")
+
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping dashboard server. Goodbye!")
+        sys.exit(0)
+
+if __name__ == "__main__":
+    main()

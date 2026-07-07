@@ -1,0 +1,216 @@
+#!/bin/bash
+# Save voice memo capture as a raw Obsidian note.
+# Records audio from mic for up to 60s, transcribes using local Whisper,
+# and feeds the transcript into the snapnote pipeline.
+
+# --- Configuration ---
+CONFIG_FILE="$HOME/.config/snapnote/config.json"
+VAULT_FOLDER="$HOME/Work/personal_notes"
+VAULT_NAME="personal_notes"
+SNAPNOTES_DIR="snapnotes"
+FULL_PATH="$VAULT_FOLDER/$SNAPNOTES_DIR"
+WHISPER_BIN="$HOME/.local/bin/whisper-cli"
+WHISPER_MODEL="$HOME/.local/share/whisper/ggml-base.en.bin"
+
+mkdir -p "$FULL_PATH"
+
+# Temporary audio file
+AUDIO_FILE="/tmp/snapnote-voice-$$.wav"
+
+# Ensure we clean up the audio file on exit
+trap 'rm -f "$AUDIO_FILE"' EXIT
+
+# Start recording in background (16kHz mono S16_LE)
+arecord -f S16_LE -c 1 -r 16000 "$AUDIO_FILE" >/dev/null 2>&1 &
+RECORD_PID=$!
+
+# Show Zenity dialog to stop recording
+zenity --info --title="Recording Voice Memo (Alt+V)" \
+    --text="Recording in progress...\nClick OK to stop and save, or wait for 60s auto-stop." \
+    --ok-label="Stop Recording" --width=320 2>/dev/null &
+ZENITY_PID=$!
+
+# Wait for up to 60 seconds or until Zenity is closed
+for i in $(seq 1 60); do
+    if ! kill -0 $ZENITY_PID 2>/dev/null; then
+        break
+    fi
+    sleep 1
+done
+
+# Clean up Zenity and recording
+kill $ZENITY_PID 2>/dev/null
+kill $RECORD_PID 2>/dev/null
+wait $RECORD_PID 2>/dev/null
+
+if [ ! -f "$AUDIO_FILE" ] || [ ! -s "$AUDIO_FILE" ]; then
+    notify-send "Snapnote" "Recording failed or file is empty."
+    exit 0
+fi
+
+# Show progress dialog for transcription
+(
+    echo "10" ; echo "# Transcribing voice memo with Whisper..."
+    sleep 0.5
+) | zenity --progress --title="Snapnote Voice" --text="Transcribing..." --percentage=0 --auto-close --pulsate 2>/dev/null &
+PROGRESS_PID=$!
+
+# Run transcription
+CONTENT=$("$WHISPER_BIN" -m "$WHISPER_MODEL" -f "$AUDIO_FILE" --no-gpu -nt 2>/dev/null)
+
+kill $PROGRESS_PID 2>/dev/null
+
+# Clean up the content (strip leading/trailing whitespace)
+CONTENT=$(echo "$CONTENT" | xargs)
+
+if [ -z "$CONTENT" ]; then
+    notify-send "Snapnote" "Whisper could not transcribe any text."
+    exit 0
+fi
+
+# Generate a sortable timestamp
+TIMESTAMP=$(date +"%Y-%m-%d %H%M")
+RAW_TITLE=$(echo "$CONTENT" | head -n 1 | tr -dc '[:alnum:] \._-' | cut -c 1-30 | xargs)
+
+if [ -z "$RAW_TITLE" ]; then
+    FILENAME="${TIMESTAMP}.md"
+else
+    FILENAME="${RAW_TITLE}.md"
+fi
+
+# --- Folder selection ---
+mapfile -t SUBFOLDERS < <(find "$FULL_PATH" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort)
+SUGGESTED=$(echo "$CONTENT" | snapclassify)
+
+case " root ${SUBFOLDERS[*]} " in
+    *" $SUGGESTED "*) ;;
+    *) SUGGESTED="root" ;;
+esac
+
+if [ "$SUGGESTED" = "root" ]; then
+    QUESTION="No subject match. Save in snapnotes/ root, or pick a folder?"
+    SUGGEST_LABEL="Save in root"
+else
+    QUESTION="Detected subject: $SUGGESTED\n\nSave here, or pick another folder?"
+    SUGGEST_LABEL="Use $SUGGESTED"
+fi
+
+CHOICE=$(zenity --question \
+    --title="Snapnote — Folder" \
+    --text="$QUESTION" \
+    --ok-label="$SUGGEST_LABEL" \
+    --cancel-label="Pick another" \
+    --extra-button="New folder…" \
+    --extra-button="Cancel" \
+    --default-cancel \
+    --width=420 2>/dev/null)
+RC=$?
+
+case "$RC:$CHOICE" in
+    "0:")
+        TARGET_FOLDER="$SUGGESTED"
+        ;;
+    "0:New folder…"|"1:New folder…")
+        NEW_NAME=$(zenity --entry \
+            --title="New folder" \
+            --text="Name for the new folder under snapnotes/:" \
+            --width=420 2>/dev/null)
+        if [ -z "$NEW_NAME" ]; then
+            exit 0
+        fi
+        SANITIZED=$(echo "$NEW_NAME" | tr -dc '[:alnum:] \._-' | xargs)
+        if [ -z "$SANITIZED" ]; then
+            notify-send "Snapnote" "Invalid folder name."
+            exit 0
+        fi
+        mkdir -p "$FULL_PATH/$SANITIZED"
+        TARGET_FOLDER="$SANITIZED"
+        ;;
+    "0:Cancel"|"1:Cancel"|"1:")
+        LIST_ARGS=()
+        LIST_ARGS+=("TRUE" "Root (snapnotes/)")
+        for f in "${SUBFOLDERS[@]}"; do
+            if [ "$f" = "$SUGGESTED" ]; then
+                LIST_ARGS+=("TRUE" "$f")
+            else
+                LIST_ARGS+=("FALSE" "$f")
+            fi
+        done
+        LIST_ARGS+=("FALSE" "➕  New folder…")
+
+        PICKED=$(zenity --list \
+            --title="Snapnote — Pick a folder" \
+            --text="Choose where to save this note:" \
+            --radiolist \
+            --column="Pick" --column="Folder" \
+            --hide-column=1 \
+            --width=420 --height=320 \
+            "${LIST_ARGS[@]}" 2>/dev/null)
+
+        if [ -z "$PICKED" ]; then
+            exit 0
+        fi
+
+        if [ "$PICKED" = "➕  New folder…" ]; then
+            NEW_NAME=$(zenity --entry \
+                --title="New folder" \
+                --text="Name for the new folder under snapnotes/:" \
+                --width=420 2>/dev/null)
+            if [ -z "$NEW_NAME" ]; then
+                exit 0
+            fi
+            SANITIZED=$(echo "$NEW_NAME" | tr -dc '[:alnum:] \._-' | xargs)
+            if [ -z "$SANITIZED" ]; then
+                notify-send "Snapnote" "Invalid folder name."
+                exit 0
+            fi
+            mkdir -p "$FULL_PATH/$SANITIZED"
+            TARGET_FOLDER="$SANITIZED"
+        elif [ "$PICKED" = "Root (snapnotes/)" ]; then
+            TARGET_FOLDER="root"
+        else
+            TARGET_FOLDER="$PICKED"
+        fi
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+if [ "$TARGET_FOLDER" = "root" ] || [ -z "$TARGET_FOLDER" ]; then
+    WRITE_DIR="$FULL_PATH"
+else
+    mkdir -p "$FULL_PATH/$TARGET_FOLDER"
+    WRITE_DIR="$FULL_PATH/$TARGET_FOLDER"
+fi
+
+WRITE_PATH="$WRITE_DIR/$FILENAME"
+
+cat <<EOF > "$WRITE_PATH"
+---
+created: $(date +"%Y-%m-%d %H:%M")
+source: voice
+status: raw
+folder: $TARGET_FOLDER
+---
+# Raw Voice Capture: $RAW_TITLE
+
+$CONTENT
+EOF
+
+if [ "$TARGET_FOLDER" = "root" ] || [ -z "$TARGET_FOLDER" ]; then
+    notify-send "Snapnote" "Voice capture saved: $FILENAME"
+else
+    notify-send "Snapnote" "Saved → $TARGET_FOLDER/$FILENAME"
+fi
+
+if command -v zenity >/dev/null 2>&1; then
+    if zenity --question --title="Open Note?" --text="Would you like to open '$FILENAME' in Obsidian?" --width=300 2>/dev/null; then
+        OBSIDIAN_PATH="$SNAPNOTES_DIR"
+        if [ "$TARGET_FOLDER" != "root" ] && [ -n "$TARGET_FOLDER" ]; then
+            OBSIDIAN_PATH="$SNAPNOTES_DIR/$TARGET_FOLDER"
+        fi
+        ENCODED_PATH=$(jq -rn --arg p "$OBSIDIAN_PATH/$FILENAME" '$p | @uri')
+        xdg-open "obsidian://open?vault=$VAULT_NAME&file=$ENCODED_PATH"
+    fi
+fi

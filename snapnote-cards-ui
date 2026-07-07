@@ -1,0 +1,86 @@
+#!/bin/bash
+# snapnote-cards-ui — UI wrapper for card generation using Zenity.
+# Spawns a list of topics for the user to choose.
+# Runs in the background and posts desktop notifications.
+
+CONFIG_FILE="$HOME/.config/snapnote/config.json"
+VAULT_FOLDER="$HOME/Work/personal_notes"
+SNAPNOTES_DIR="snapnotes"
+VAULT_PATH="$VAULT_FOLDER/$SNAPNOTES_DIR"
+
+if [ ! -d "$VAULT_PATH" ]; then
+    echo "Error: Vault folder not found at $VAULT_PATH"
+    exit 1
+fi
+
+# Load subfolders
+SUBFOLDERS=()
+while IFS= read -r -d '' dir; do
+    SUBFOLDERS+=("$(basename "$dir")")
+done < <(find "$VAULT_PATH" -mindepth 1 -maxdepth 1 -type d -not -name '.*' -print0 | sort -z)
+
+# Prepare arguments for Zenity list dialog
+LIST_ARGS=("TRUE" "All Topics (Recursive)")
+LIST_ARGS+=("FALSE" "View Existing Deck (cards.tsv)")
+for f in "${SUBFOLDERS[@]}"; do
+    LIST_ARGS+=("FALSE" "$f")
+done
+
+CHOICE=$(zenity --list \
+    --radiolist \
+    --title="Snapnote — Generate Cards" \
+    --text="Choose a topic folder to generate flashcards from:" \
+    --column="Select" --column="Topic" \
+    "${LIST_ARGS[@]}" \
+    --width=420 --height=350 2>/dev/null)
+
+if [ -z "$CHOICE" ]; then
+    exit 0
+fi
+
+# Get absolute path to sibling script
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Handle viewing existing deck
+if [ "$CHOICE" = "View Existing Deck (cards.tsv)" ]; then
+    (
+        rm -f "/tmp/snapnote_cards_preview.html"
+        "$SCRIPT_DIR/snapnote-cards" "--view-existing"
+        if [ -f "/tmp/snapnote_cards_preview.html" ]; then
+            xdg-open "/tmp/snapnote_cards_preview.html"
+        else
+            notify-send "Snapnote Cards" "No existing cards found in cards.tsv!"
+        fi
+    ) &
+    exit 0
+fi
+
+# Determine script target and notification topic
+if [ "$CHOICE" = "All Topics (Recursive)" ]; then
+    TARGET=""
+    NOTIF_TOPIC="All Topics"
+else
+    TARGET="$CHOICE"
+    NOTIF_TOPIC="$CHOICE"
+fi
+
+# Run the card generation asynchronously in the background
+(
+    # Clear any stale preview from a previous run
+    rm -f "/tmp/snapnote_cards_preview.html"
+
+    notify-send "Snapnote Cards" "Generating Anki cards for: $NOTIF_TOPIC..."
+    
+    # Run the generator and capture output
+    RESULT=$("$SCRIPT_DIR/snapnote-cards" "$TARGET" 2>&1)
+    
+    # Extract the summary from the last two lines
+    SUMMARY=$(echo "$RESULT" | tail -n 2)
+    
+    notify-send "Snapnote Cards" "$SUMMARY"
+
+    # Open the beautiful preview GUI if cards were generated
+    if [ -f "/tmp/snapnote_cards_preview.html" ]; then
+        xdg-open "/tmp/snapnote_cards_preview.html"
+    fi
+) &

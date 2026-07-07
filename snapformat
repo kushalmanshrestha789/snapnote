@@ -114,5 +114,12 @@ status: atomic
 $FINAL_CONTENT
 EOF
 
+# Call snaplink helper to generate wiki links and check contradictions
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+if [ -x "$SCRIPT_DIR/snaplink" ]; then
+    echo "Running link and contradiction checks..."
+    "$SCRIPT_DIR/snaplink" "$FILE_PATH"
+fi
+
 rm -f "$TMP_RESP"
 echo "Note formatted successfully: $FILE_PATH"

@@ -138,4 +138,20 @@ $finalContent
 "@
 
 Set-Content -Path $filePath -Value $newContent -Encoding UTF8 -NoNewline
+
+# Call snaplink helper to generate wiki links and check contradictions
+$scriptDir = $PSScriptRoot
+if (-not $scriptDir) {
+    $scriptDir = Split-Path $MyInvocation.MyCommand.Path -Parent
+}
+$snaplinkPath = Join-Path $scriptDir "snaplink"
+if (Test-Path $snaplinkPath) {
+    Write-Host "Running link and contradiction checks..."
+    try {
+        python $snaplinkPath $filePath
+    } catch {
+        Write-Warning "Failed running snaplink: $_"
+    }
+}
+
 Write-Host "Note formatted successfully: $filePath"

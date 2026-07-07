@@ -23,9 +23,13 @@ foreach ($dir in @($binDir, $configDir, $vaultDir)) {
 }
 
 # 2. Copy scripts to %USERPROFILE%\.local\bin
-$scripts = @("snapnote.ps1", "snapclassify.ps1", "snapformat.ps1", "snapnote-watcher.ps1", "hotkey.ahk")
+$scripts = @("snapnote.ps1", "snapclassify.ps1", "snapformat.ps1", "snapnote-watcher.ps1", "snapnote-cards.ps1", "snapnote-cards-ui.ps1", "snapnote-quiz.ps1", "snapnote-voice.ps1", "snaplink", "hotkey.ahk", "snapnote-dashboard", "snapnote-dashboard.ps1")
 foreach ($s in $scripts) {
     $src = Join-Path $projectRoot $s
+    if (-not (Test-Path $src)) {
+        # Check parent folder
+        $src = Join-Path (Split-Path $projectRoot -Parent) $s
+    }
     $dst = Join-Path $binDir $s
     if (Test-Path $src) {
         Copy-Item -Path $src -Destination $dst -Force
@@ -41,6 +45,14 @@ $promptDst = Join-Path $binDir "classifier_prompt.txt"
 if (Test-Path $promptSrc) {
     Copy-Item -Path $promptSrc -Destination $promptDst -Force
     Write-Host "Installed classifier_prompt.txt -> $promptDst" -ForegroundColor Green
+}
+
+# Copy cards preview HTML template next to the scripts
+$templateSrc = Join-Path $projectRoot "cards_preview_template.html"
+$templateDst = Join-Path $binDir "cards_preview_template.html"
+if (Test-Path $templateSrc) {
+    Copy-Item -Path $templateSrc -Destination $templateDst -Force
+    Write-Host "Installed cards_preview_template.html -> $templateDst" -ForegroundColor Green
 }
 
 # 4. Set up config.json from example if not present
