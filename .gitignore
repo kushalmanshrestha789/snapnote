@@ -11,3 +11,14 @@ secrets/
 # (Windows) and windows/docs/windows-port-notes.md ("Building a
 # standalone snapnote-hotkey.exe") for the build + download flow.
 windows/dist/
+
+# Local publish folder — pre-built .exe artifacts ready to ship as a
+# GitHub Release. Not source; build via windows/build-installer.ps1 and
+# windows/build-snapnote.ps1.
+publish/
+
+# Session / handoff notes (local agent handoff, not project docs).
+memory.md
+local.md
+check_syntax.ps1
+docs/code-review-plugins.md

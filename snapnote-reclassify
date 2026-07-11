@@ -1,0 +1,167 @@
+#!/bin/bash
+# snapnote-reclassify: Walk the vault, find every raw note, classify it,
+# and if the suggested folder differs from where it lives, ask the user
+# whether to move it there and run snapformat on it.
+#
+# Usage: snapnote-reclassify [--all]
+#   --all     skip interactive prompt; reclassify every raw note
+#
+# Each processed note:
+#   1. Calls snapclassify on the file's content
+#   2. Compares the classified folder with the file's actual subfolder
+#   3. If they differ: asks the user whether to move + format
+#   4. If yes: moves the file to the correct folder and runs snapformat
+#
+# Uses the same config, API keys, and fallback-to-root contract as the
+# rest of the snapnote pipeline.
+
+CONFIG_FILE="$HOME/.config/snapnote/config.json"
+VAULT_FOLDER="$HOME/Work/personal_notes"
+SNAPNOTES_DIR="snapnotes"
+FULL_PATH="$VAULT_FOLDER/$SNAPNOTES_DIR"
+
+# Resolve sibling scripts relative to this script's location
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+SNAPCLASSIFY="$SCRIPT_DIR/snapclassify"
+SNAPFORMAT="$SCRIPT_DIR/../.local/bin/snapformat"
+if [ ! -f "$SNAPFORMAT" ]; then
+    SNAPFORMAT="$HOME/.local/bin/snapformat"
+fi
+
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "Error: Config file not found at $CONFIG_FILE"
+    exit 1
+fi
+
+# Ensure vault subfolder exists
+mkdir -p "$FULL_PATH"
+
+# Collect all .md files that have "status: raw" in frontmatter
+mapfile -t RAW_FILES < <(find "$FULL_PATH" -name '*.md' -type f 2>/dev/null | while read -r f; do
+    if head -5 "$f" 2>/dev/null | grep -q 'status: raw'; then
+        echo "$f"
+    fi
+done)
+
+if [ "${#RAW_FILES[@]}" -eq 0 ]; then
+    echo "No raw notes found in $FULL_PATH."
+    exit 0
+fi
+
+echo "Found ${#RAW_FILES[@]} raw note(s) with status: raw"
+echo ""
+
+# Collect mismatched notes using parallel arrays
+declare -mismatch_FILEPATHS=()
+declare -mismatch_PREDICTED=()
+declare -mismatch_CURRENT=()
+
+for i in "${!RAW_FILES[@]}"; do
+    FILE="${RAW_FILES[$i]}"
+
+    # Get the file's current folder relative to SNAPNOTES_DIR
+    REL_PATH="${FILE#$FULL_PATH/}"
+    CURRENT_FOLDER=$(dirname "$REL_PATH")
+
+    # If file is directly in snapnotes/ (no subfolder), show "root"
+    if [ "$CURRENT_FOLDER" = "$(basename "$REL_PATH")" ] || [ "$CURRENT_FOLDER" = "." ]; then
+        CURRENT_SHOW="root"
+    else
+        CURRENT_SHOW="$CURRENT_FOLDER"
+    fi
+
+    # Get note content (skip frontmatter for classification)
+    NOTE_CONTENT=$(sed -n '/^---$/,/^---$/d; p' "$FILE" 2>/dev/null)
+
+    # Call snapclassify via stdin to get the suggested folder
+    PREDICTED=$(echo "$NOTE_CONTENT" | "$SNAPCLASSIFY" 2>/dev/null)
+    PREDICTED=$(echo "$PREDICTED" | xargs)  # trim whitespace
+
+    # If predicted = "root" and current = "root", already in the right place
+    if [ "$PREDICTED" = "root" ] && [ "$CURRENT_SHOW" = "root" ]; then
+        continue
+    fi
+
+    # If they differ, it's a mismatch worth showing
+    if [ "$PREDICTED" != "$CURRENT_SHOW" ]; then
+        mismatch_FILEPATHS+=("$FILE")
+        mismatch_PREDICTED+=("$PREDICTED")
+        mismatch_CURRENT+=("$CURRENT_SHOW")
+    fi
+done
+
+if [ "${#mismatch_FILEPATHS[@]}" -eq 0 ]; then
+    echo "All raw notes are already in their correct folders."
+    exit 0
+fi
+
+echo "Found ${#mismatch_FILEPATHS[@]} raw note(s) that should be in a different folder:"
+echo ""
+
+# Show each mismatch with an index
+for i in "${!mismatch_FILEPATHS[@]}"; do
+    echo "  [$((i + 1))] $(basename "${mismatch_FILEPATHS[$i]}")"
+    echo "      Current: ${mismatch_CURRENT[$i]} → Suggested: ${mismatch_PREDICTED[$i]}"
+done
+
+echo ""
+echo "Which notes to reclassify? (comma-separated numbers, 'a' = all, 'q' = quit)"
+read -r CHOICE
+
+if [ "$CHOICE" = "q" ] || [ "$CHOICE" = "Q" ]; then
+    echo "Cancelled."
+    exit 0
+fi
+
+process_note() {
+    local FILEPATH="$1"
+    local PREDICTED="$2"
+    local CURRENT="$3"
+    local BASENAME
+    BASENAME=$(basename "$FILEPATH")
+
+    # Resolve destination path
+    local DEST
+    if [ "$PREDICTED" = "root" ]; then
+        DEST="$FULL_PATH"
+    else
+        DEST="$FULL_PATH/$PREDICTED"
+        mkdir -p "$DEST"
+    fi
+
+    # Move the file
+    mv "$FILEPATH" "$DEST/$BASENAME"
+    echo "  Moved: $BASENAME → $(basename "$DEST")/"
+
+    # Run snapformat to transform it
+    if [ -f "$SNAPFORMAT" ]; then
+        echo "  Formatting: $BASENAME"
+        "$SNAPFORMAT" "$DEST/$BASENAME" 2>&1
+        if [ ${PIPESTATUS[0]} -eq 0 ]; then
+            echo "  ✓ $BASENAME reclassified."
+        else
+            echo "  ✗ Formatting failed for $BASENAME"
+        fi
+    else
+        echo "  ⚠ snapformat not found — file moved but not formatted."
+    fi
+}
+
+# Process selected notes
+if [ "$CHOICE" = "a" ] || [ "$CHOICE" = "A" ]; then
+    for i in "${!mismatch_FILEPATHS[@]}"; do
+        process_note "${mismatch_FILEPATHS[$i]}" "${mismatch_PREDICTED[$i]}" "${mismatch_CURRENT[$i]}"
+    done
+else
+    IFS=',' read -ra NUMBERS <<< "$CHOICE"
+    for num in "${NUMBERS[@]}"; do
+        num=$(echo "$num" | tr -d ' ')
+        idx=$((num - 1))
+        if [ "$idx" -ge 0 ] && [ "$idx" -lt "${#mismatch_FILEPATHS[@]}" ]; then
+            process_note "${mismatch_FILEPATHS[$idx]}" "${mismatch_PREDICTED[$idx]}" "${mismatch_CURRENT[$idx]}"
+        fi
+    done
+fi
+
+echo ""
+echo "Done."

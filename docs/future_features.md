@@ -23,7 +23,7 @@ These are the ones I'd actually build. The rest are interesting but lower-priori
 
 | # | Idea | Effort | Impact |
 |---|---|---|---|
-| 2 | Reclassify existing notes into the right folders | 🟢 | ⭐⭐ |
+| 2 | Reclassify existing notes into the right folders | 🟢 | ⭐⭐ ✅ DONE |
 | 3 | Wiki-link related atomic notes via ripgrep | 🟡 | ⭐⭐⭐ |
 | 15 | "Teach it back" self-quiz mode | 🟡 | ⭐⭐⭐ |
 | 9 | Generate Anki cards from atomic notes | 🟢 | ⭐⭐⭐ |
@@ -31,7 +31,7 @@ These are the ones I'd actually build. The rest are interesting but lower-priori
 | 20 | Session start/end rituals | 🟢 | ⭐⭐ |
 | 13 | Contradiction detector across notes | 🟢 | ⭐⭐ |
 
-A natural MVP+1 sequence: **#2 → #9 → #15 → #20**. That turns snapnote from "a note pipeline" into "a study OS" without writing a lot of code.
+A natural MVP+1 sequence: **#2 → #9 → #15 → #20** (#2 ✅ DONE). That turns snapnote from "a note pipeline" into "a study OS" without writing a lot of code.
 
 ---
 
@@ -162,7 +162,7 @@ Saves to `~/Work/personal_notes/snapnotes/_diffs/YYYY-WNN.md`.
 
 > Goal: a knowledge base that doesn't rot.
 
-#### 2. Backfill / re-classify existing notes ⭐⭐ · 🟢
+#### 2. Backfill / re-classify existing notes ⭐⭐ · 🟢 ✅ DONE
 
 **What:** `snapnote-reclassify` walks the vault, picks every file with `status: atomic` or `status: raw`, calls `snapclassify` (already built!), and if the suggested folder differs from the current location, prompts *Move X → Y?* and moves the file in one step.
 
@@ -292,7 +292,7 @@ These are ideas that *sound* good but probably aren't worth building for this pr
 
 If you want a coherent MVP+1 path that turns snapnote from "a note pipeline" into "a study OS", the natural sequence is:
 
-1. **#2 reclassify** (1 evening) — instant cleanup, proves the classifier
+1. **#2 reclassify** (1 evening) — instant cleanup, proves the classifier ✅ DONE
 2. **#9 Anki cards** (1 evening) — closes the loop: notes → recall
 3. **#15 teach-it-back** (1–2 evenings) — the *actual* study workflow
 4. **#20 session rituals** (1 evening) — makes the system *habit-forming*

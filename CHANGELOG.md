@@ -5,6 +5,89 @@ All notable changes to snapnote are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] — 2026-07-05
+
+The Windows side gets a full WinForms GUI rewrite — `snapnote.cs` replaces
+the `snapnote-hotkey.exe` + `snapnote.ps1` + `snapclassify.ps1` stack with a
+single 67 KB C# executable that does capture, classification, save, and
+optional AI formatting inline. The pipeline is now in-process on Windows;
+`%USERPROFILE%\.local\bin\` only needs `snapformat.ps1`,
+`snapnote-watcher.ps1`, and `classifier_prompt.txt` from the old PowerShell
+stack.
+
+### Added
+- **`windows/snapnote.cs`** — single-file WinForms GUI (.NET Framework 4.x,
+  ~2380 lines). Borderless form, custom GDI+ title bar, dark theme, double
+  buffered, owner-drawn `AccentButton` / `SecondaryButton` / `TabButton`
+  classes. Built-in `RegisterHotKey` for global Alt+Y. Inline Ollama API
+  calls via `HttpWebRequest` (no PowerShell, no Newtonsoft.Json — uses
+  `System.Web.Extensions` for `JavaScriptSerializer`).
+- **Feature #2 — reclassify existing notes** — `snapnote-reclassify` (bash)
+  and `windows/snapnote-reclassify.ps1` (PowerShell) walk the vault, find
+  every `status: raw` note, call `snapclassify` on the content, and if the
+  suggested folder differs from the current subfolder, prompt the user to
+  move + format. Interactive prompt (comma-separated indices, `a` = all,
+  `q` = quit). Same API key rotation, same `status: raw` → `status:
+  atomic` contract, same fallback-to-root behavior on both platforms.
+- **`docs/future_features.md`** — Feature #2 marked as ✅ DONE in the
+  quick-pick table, the build-order list, and the section heading.
+- **v0.5 GUI features in `snapnote.cs`** — stats panel (word/char/reading
+  time), RichTextBox activity log with colored icons, AI Output / Keywords
+  tabs, AI suggestions (rename + tags), Markdown preview via
+  `WebBrowser`, dark mode toggle (default on), command palette
+  (Ctrl+K), recent captures sidebar.
+- **Startup-on-boot checkbox** in the in-app Settings dialog — toggles
+  `shell:startup\snapnote.lnk` via `WScript.Shell` COM.
+
+### Changed
+- **Windows capture flow** — the old 3-process stack
+  (`snapnote-hotkey.exe` → `snapnote.ps1` → `snapclassify.ps1`) is
+  superseded by `snapnote.exe`. The hotkey daemon
+  (`snapnote-hotkey.exe` / `hotkey.ahk`) and the PowerShell capture /
+  classifier scripts are no longer needed in `%USERPROFILE%\.local\bin\`;
+  `snapformat.ps1` and `snapnote-watcher.ps1` remain because the watcher
+  is a separate scheduled task.
+- **Code review refactor pass** on `windows/snapnote.cs`:
+  - `Theme` static class consolidates all dark-theme color constants
+    (removed three duplicate color blocks across `SnapnoteForm`,
+    `SettingsForm`, `FolderPickerDialog`).
+  - `Sizing` static class holds all magic numbers (border width, title
+    bar height, splitter distances, preview max lengths, etc.).
+  - `ApplySplitLayout(SplitContainer)` replaces the ad-hoc
+    `SafeSplitterDistance` / `SafeSplitterMinSizes` helpers — single
+    try/catch, clamped to the current container width, re-applied on
+    `Load` and `Resize`.
+  - `SetCurrentFolder(folder, showConfidenceColor)` is the single
+    source of truth for the active destination — updates the
+    suggested-folder label, the confidence pill, and the destination
+    combo in one call.
+  - `SanitizeDisplay(string)` is routed through every UI text surface
+    (clipboard preview, folder-picker preview, AI Output box, Keywords
+    box, activity log entries) — strips control chars, zero-width
+    spaces, BOM, object replacement.
+  - `AccentButton` (primary actions) + `SecondaryButton` (neutral
+    actions) + `TabButton` (custom fake `TabControl` headers) replace
+    the previous `FlatStyle.Flat` + `FlatAppearance` pattern.
+  - `PromptCreateFolder(ComboBox, string, Action<string>)` extracted to
+    a static helper used by both the main form's `+` button and the
+    folder-picker dialog's `New Folder` button.
+
+### Notes
+- The old PowerShell scripts (`snapnote.ps1`, `snapclassify.ps1`,
+  `hotkey.ahk`, `snapnote-hotkey.cs`) are still in `windows/` for
+  reference but are no longer the active capture flow. The installer
+  (`windows/install.ps1`) and the standalone installer
+  (`windows/snapnote-setup.cs`) are also kept for users who prefer the
+  classic 3-process stack or want the one-shot installer.
+- The Linux side is unchanged. The capture / classify / format / watch
+  scripts on Linux are already a clean bash pipeline; the WinForms GUI
+  rewrite is Windows-only.
+- Build output: `windows/dist/snapnote.exe` (67 KB, SHA-256
+  `32F39386D0D3F4C1EC54DDDEEA7F1AD8D081217A216AEBBA0EA46FF03F481933`).
+  `windows/dist/` and `publish/` are both `.gitignore`d — the binaries
+  are hosted on the [Releases
+  page](https://github.com/kushalmanshrestha789/snapnote/releases).
+
 ## [0.2.3] — 2026-07-03
 
 Stop tracking the pre-built `snapnote-hotkey.exe` in the source repo. v0.2.2
